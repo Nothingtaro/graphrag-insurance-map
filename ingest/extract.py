@@ -76,7 +76,8 @@ def page_items(page: fitz.Page, stats: Counter) -> tuple[list[dict], list[dict]]
         if b.get("type") != 0:
             continue
         for ln in b["lines"]:
-            chars = [c for s in ln["spans"] for c in s["chars"]]
+            # font and size ride along on each char: thai_fix.lost_pho needs them
+            chars = [dict(c, font=s["font"], size=s["size"]) for s in ln["spans"] for c in s["chars"]]
             if not chars:
                 continue
             body = []
@@ -229,8 +230,9 @@ def extract(doc_meta: dict, src_dir: Path, out_dir: Path) -> dict:
     result = {
         **doc_meta,
         "pages_count": len(pages),
-        "effective": re.sub(r"\s+", " ", m.group(1)) if m else None,
-        "edition": re.search(r"25\d\d", m.group(1)).group(0) if m else None,
+        # pages cut from a registrar order carry no "มีผลบังคับใช้" line; sources.json states the date instead
+        "effective": doc_meta.get("effective") or (re.sub(r"\s+", " ", m.group(1)) if m else None),
+        "edition": doc_meta.get("edition") or (re.search(r"25\d\d", m.group(1)).group(0) if m else None),
         "page_size": [round(pdf[0].rect.width), round(pdf[0].rect.height)],
         "repair": dict(stats),
         "running_lines_dropped": sum(dropped.values()),

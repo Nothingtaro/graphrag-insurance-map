@@ -1,4 +1,4 @@
-// Runs the app's own BM25 (copied out of public/js/app.js at run time) on the preset question
+// Runs the app's own BM25 (public/js/search.js) on the preset question
 // labels, so the `textOnly` notes in ingest/graph.py can be checked against the real corpus.
 //   node ingest/check_bm25.mjs            top 3 per question, restricted to the plans' documents (as the app does)
 //   node ingest/check_bm25.mjs --verify   check each question's `bm25` expectations; exit 1 on a mismatch
@@ -11,10 +11,7 @@
 import { readFileSync } from 'node:fs';
 const root = new URL('../public/js/', import.meta.url);
 const D = new Function(readFileSync(new URL('data.js', root), 'utf8') + ';return DATA')();
-const app = readFileSync(new URL('app.js', root), 'utf8');
-const start = app.indexOf('const SEG'), end = app.indexOf('function markHits');
-if (start < 0 || end < 0) throw new Error('BM25 code not found in app.js');
-const bm25 = new Function('D', app.slice(start, end) + ';return bm25;')(D);
+const { bm25 } = new Function(readFileSync(new URL('search.js', root), 'utf8') + ';return makeSearch')()(D);
 
 const show = (label, r) => {
   console.log(`\n${label}\n  terms: ${r.terms.join(', ')}`);

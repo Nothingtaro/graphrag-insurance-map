@@ -1,8 +1,8 @@
 # GraphRAG Motor Insurance Coverage Map
 
-**An interactive knowledge graph and AI assistant for Thai motor insurance policy wordings.**
-Ask a question in plain Thai ("I have a BYD Atto 3 with Type 1 cover and it caught fire — am I covered?")
-and get an answer grounded in the actual policy clauses, with the reasoning path drawn live on a graph.
+An interactive knowledge graph and chat assistant for Thai motor insurance policy wordings.
+You ask a question in everyday Thai, such as "My BYD Atto 3 has Type 1 cover and it caught fire. Am I covered?",
+and the answer cites the policy clauses it relies on, while the graph shows the plan, coverage and conditions it went through.
 
 ![Node.js](https://img.shields.io/badge/Node.js-22.9%2B-339933?logo=nodedotjs&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
@@ -10,10 +10,8 @@ and get an answer grounded in the actual policy clauses, with the reasoning path
 ![Cytoscape.js](https://img.shields.io/badge/graph-Cytoscape.js-F7A71B)
 
 <p align="center">
-  <img src="docs/images/graph-answer.png" alt="A question about an EV fire traced through the knowledge graph, with a cited answer" width="100%">
+  <img src="assets/graph-answer.png" alt="A question about an EV fire traced through the knowledge graph, with a cited answer" width="100%">
 </p>
-
----
 
 ## Contents
 
@@ -23,6 +21,7 @@ and get an answer grounded in the actual policy clauses, with the reasoning path
 - [How it works](#how-it-works)
 - [Project structure](#project-structure)
 - [Data pipeline](#data-pipeline)
+- [Evaluation](#evaluation)
 - [Answer feedback](#answer-feedback)
 - [Limitations](#limitations)
 - [License](#license)
@@ -30,23 +29,25 @@ and get an answer grounded in the actual policy clauses, with the reasoning path
 
 ## Features
 
-- **Coverage matrix:** 11 plans × 8 coverage topics at a glance. Click any cell to see the conditions and the exact clauses it rests on.
-- **Live knowledge graph:** each question lights up the path it took (vehicle → plan → coverage → conditions → clause), built with Cytoscape.js.
-- **Grounded AI chat:** Claude answers by calling tools that query the graph and the policy text, and every claim carries a clause citation.
-- **Hybrid retrieval:** a hand-reviewed coverage graph combined with BM25 full-text search over 901 clause chunks.
-- **Question router:** detects plans, coverage topics, events, the vehicle model (and whether it is an EV), question type, and out-of-scope questions, before any LLM call.
-- **Works without an API key:** the matrix, the graph and the preset example questions all run offline. Only free-text chat needs Claude.
-- **Chat UX:** history kept in the browser, search (`Ctrl+K`), new chat (`Ctrl+Shift+O`), pin, rename, edit-and-resend, and mobile layout.
-- **Feedback loop:** 👍/👎 on every answer, logged by the server and turned into regression test candidates.
+- A coverage matrix of 10 plans and 8 coverage topics. Clicking a cell shows its conditions and the clauses behind them.
+- A knowledge graph drawn with Cytoscape.js. Each question highlights the route it took, from the vehicle and plan to the coverage, its conditions and the clause.
+- A chat assistant (Claude) that answers from the graph and the policy text and cites a clause for every claim it makes.
+- Retrieval that combines the hand-reviewed graph with BM25 search over 1,417 chunks of policy wording, endorsements, laws and regulator orders.
+- A rule-based router that picks out the plan, coverage topic, event, vehicle model and question type, notes whether the car is an EV, and flags out-of-scope questions, all before any LLM call.
+- 121 exclusions, deductibles and recourse rules evaluated in code against the facts in the question. If a missing fact would change the outcome, the answer says what it depends on and asks for that fact.
+- Tests for question understanding, clause search, the context sent to Claude and the condition rules, run in Node on the browser's own code. See [Evaluation](#evaluation).
+- The matrix, the graph and the preset example questions work offline. Only free-text chat needs an API key.
+- In the chat: a model picker (Haiku, Sonnet or Opus), history stored in the browser, search with `Ctrl+K`, a new chat with `Ctrl+Shift+O`, pinning, renaming, editing and resending a question, a chat panel you can drag wider or fold away, and a mobile layout.
+- A thumbs up or down on every answer. The server logs each rating, and a script turns the negative ones into draft test cases.
 
 <p align="center">
-  <img src="docs/images/coverage-matrix.png" alt="Coverage matrix: plans by coverage topic" width="100%">
+  <img src="assets/coverage-matrix.png" alt="Coverage matrix: plans by coverage topic" width="100%">
 </p>
 
 ## Quick start
 
-**Requirements:** Node.js **22.9 or newer** (`npm start` uses `--env-file-if-exists`). Check with `node --version`.
-An [Anthropic API key](https://console.anthropic.com/) is optional and only needed for free-text chat.
+You need Node.js 22.9 or newer, because `npm start` uses `--env-file-if-exists`. Check with `node --version`.
+An [Anthropic API key](https://console.anthropic.com/) is optional. You only need it for free-text chat.
 
 ```bash
 git clone https://github.com/Nothingtaro/graphrag-insurance-map.git
@@ -54,69 +55,68 @@ cd graphrag-insurance-map
 npm install
 ```
 
-Create `.env` from the template and put your key in it (skip this to run without chat):
+Copy the template to `.env` and put your key in it. Skip this step to run without chat.
 
 | macOS / Linux / Git Bash | Windows PowerShell | Windows cmd |
 |---|---|---|
 | `cp .env.example .env` | `Copy-Item .env.example .env` | `copy .env.example .env` |
 
 ```bash
-npm start                 # open http://localhost:5173
+npm start                 # open http://localhost:5273
 ```
 
-That's all. The built graph (`public/js/data.js`) is committed, so Python is **not** needed to run the app.
-Python is only needed if you want to [rebuild the data](#data-pipeline) from the PDFs.
+The built graph (`public/js/data.js`) is in the repository, so you do not need Python to run the app.
+Python is only for [rebuilding the data](#data-pipeline) from the PDFs.
 
 ### Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| `node: bad option: --env-file-if-exists` | Node.js is older than 22.9. Upgrade Node. |
-| `EADDRINUSE` on start | Port 5173 is taken. Set `PORT=5180` in `.env`. |
-| Chat replies with an error | `ANTHROPIC_API_KEY` is missing or invalid in `.env`. Restart `npm start` after editing it. |
-| Can't open the app from another device | The server only listens on `127.0.0.1` (this machine), by design, to keep your API key private. |
-| `build_data.py` fails with "ไม่พบ …" (not found) errors | A different PyMuPDF version is installed. Use a fresh virtual environment with `ingest/requirements.txt` (pinned versions). |
+| `node: bad option: --env-file-if-exists` | Your Node.js is older than 22.9. Upgrade it. |
+| `EADDRINUSE` on start | Port 5273 is taken. Set another port in `.env`, for example `PORT=5280`. |
+| `localhost` shows a different app | Another program, such as a Vite dev server, already holds the port on IPv6 `::1`. The server prints a warning about this when it starts. Open `http://127.0.0.1:5273` or change `PORT`. |
+| Chat replies with an error | `ANTHROPIC_API_KEY` in `.env` is missing or wrong. Restart `npm start` after you fix it. |
+| The app does not open from another device | This is intended. The server listens only on the loopback addresses `127.0.0.1` and `::1`, so nobody else on your network can use your API key through it. |
+| `build_data.py` fails with "ไม่พบ" (not found) errors | A different PyMuPDF version is installed. Use a fresh virtual environment with the pinned versions in `ingest/requirements.txt`. |
 
 ## Configuration
 
-All settings are environment variables, read from `.env`:
+Settings are environment variables, read from `.env`.
 
 | Variable | Default | Description |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | none | Needed for chat. It stays on the server and is never sent to the browser. |
-| `GRAPHRAG_MODEL` | `claude-sonnet-5-5` | Claude model used for chat |
+| `GRAPHRAG_MODEL` | `claude-haiku-5-5` | Default chat model, the cheapest of the three in the picker. The picker in the chat box can switch to Sonnet 5.5 or Opus 5.5 for harder questions, and the browser remembers the choice. |
 | `GRAPHRAG_EFFORT` | `medium` | Reasoning effort |
-| `PORT` | `5173` | Server port (binds to `127.0.0.1`) |
-| `GRAPHRAG_FEEDBACK_LOG` | `feedback/feedback.jsonl` | Where answer feedback is appended |
+| `PORT` | `5273` | Server port. The server binds to loopback only, `127.0.0.1` and `::1`. |
+| `GRAPHRAG_FEEDBACK_LOG` | `feedback/feedback.jsonl` | File that answer ratings are appended to |
 
-Server-side refusal fallback (`fallbacks: "default"`) is enabled: if the model refuses, the request is retried on a fallback model within the same call.
+With Sonnet and Opus the server turns on server-side fallback (`fallbacks: "default"`), so if the model declines a request, the API retries it on another model within the same call. Haiku 5.5 does not support fallback. A request it declines stays declined, and the chat asks you to rephrase.
 
 ## How it works
 
-```
- question ──► route.js ──────────► plans, coverages, vehicle (EV?), event, question type, in/out of scope
-                │
-                ▼
-          app.js (browser)
-          ├─ graph lookup ──────► data.js: plans → coverages → conditions / exclusions → clauses
-          ├─ BM25 search ───────► 901 clause chunks
-          └─ tool loop ◄──────► claude-local.js ──► server.mjs ──► Claude API (streaming)
-                │
-                ▼
-     cited answer  +  highlighted path on the graph
-```
+1. `route.js` reads the question. It picks out plans, coverages, the vehicle and whether it is an EV, events, risk factors and the question type, and decides whether the question is in scope.
+2. `context.js` builds one JSON context for Claude. It has no DOM code, so the same file runs in the browser and in the evals. The context holds:
+   - text hits from `search.js`, a BM25 index of the 1,417 chunks in which each chunk carries its clause heading and section. The query is expanded with the graph's synonyms, and a search over graph nodes finds events that the synonym lists miss. The top 5 hits come from the policy wordings of the plans in the question. Up to 3 hits from the documents that go with those plans (endorsements, laws, regulator orders) are added after them, so a short legal section that happens to share common words with the question cannot push the policy clauses out.
+   - graph facts from `data.js`, following each plan to its coverages, their conditions and exclusions, and the clauses. Only the conditions the question points at are sent in full. The others are listed by name.
+   - the output of `rules.js`, which evaluates those conditions on the facts the question states and names any missing fact that would change the result.
+   - a condition-by-condition comparison when the question compares two plans.
+   - definitions of the terms that the sent clauses rely on.
+   - evidence paths from plan to coverage, condition and clause, written out before Claude starts the answer.
+3. `app.js` sends the question and the context to Claude in a single call, through `claude-local.js` and `server.mjs`, and streams the reply. When nothing in the question links to the graph, Claude gets a set of tools instead and calls them in a loop.
+4. The page shows the answer with its citations and highlights the route on the graph.
 
-The tool loop runs **in the browser** because each tool call also moves the graph on screen.
-`server.mjs` is a thin streaming proxy to the Claude API that keeps the key server-side. The tools are:
+Retrieval runs in the page, and the app replays each step on the graph. The tool loop runs in the browser too, because every tool call also moves the graph on screen. `server.mjs` only streams requests to the Claude API, which keeps the key off the browser. The tools are:
 
 | Tool | Purpose |
 |---|---|
-| `search_chunks` / `search_terms` | Full-text search over clauses and defined terms |
-| `get_coverage` | Coverage status and conditions for a plan × topic |
+| `search_chunks`, `search_terms` | Full-text search over clauses and defined terms |
+| `get_coverage` | Coverage status and conditions for one plan and one coverage topic |
 | `get_plan_overview` | Everything one plan covers |
-| `compare_plans` | Side-by-side comparison of plans |
+| `compare_plans` | Several plans side by side |
 | `get_clause` | The exact text of a cited clause |
-| `get_policy_terms` | General policy terms (no-claim discount, cancellation and refund, vehicle transfer, claim notice, …) |
+| `get_policy_terms` | General policy terms such as the no-claim discount, cancellation and refunds, vehicle transfer and claim notice, plus the premium tariff's rating factors and other discounts |
+| `diff_plans` | What differs between two plans, coverage by coverage, by condition template |
 
 ## Project structure
 
@@ -124,70 +124,117 @@ The tool loop runs **in the browser** because each tool call also moves the grap
 server.mjs                   Node server: serves public/, proxies POST /api/messages, logs POST /api/feedback
 public/
   index.html                 Page markup
-  css/                       App styles and fonts (IBM Plex Sans Thai, Sarabun)
-  vendor/                    Cytoscape.js 3.35.0 (unmodified)
-  js/data.js                 Graph + policy clauses: GENERATED by ingest/build_data.py, do not edit
-  js/app.js                  App: graph rendering, BM25, retrieval, tools, chat
-  js/route.js                Question router (DOM-free, testable in Node)
+  css/                       App styles and font declarations
+  fonts/                     IBM Plex Sans Thai and Sarabun web fonts, with their licenses
+  vendor/                    Cytoscape.js 3.35.0, unmodified
+  js/data.js                 Graph and policy clauses, generated by ingest/build_data.py (do not edit)
+  js/app.js                  App: graph rendering, chat, and what each tool call shows on screen
+  js/route.js                Question router (no DOM, testable in Node)
+  js/search.js               BM25 over clause chunks and graph nodes (no DOM)
+  js/context.js              Retrieval: the graph tools as pure functions, and the context for one question (no DOM)
+  js/rules.js                Evaluates conditions on the facts a question states (no DOM)
   js/claude-local.js         Browser client for server.mjs
-ingest/                      PDF → data.js pipeline, tests and eval set (see ingest/README.md)
-doc/                         Source policy wordings (PDF)
-research/b19_review/         Review page for interpretive readings (for the claims team)
+ingest/                      Builds data.js from the PDFs, plus tests and eval sets (see ingest/README.md)
+doc/                         Source policy wordings, OIC forms cut from registrar orders (oic/), laws and regulations (law/)
+assets/                      Screenshots used in this README
 ```
 
 ## Data pipeline
 
-The graph is built from the policy PDFs in `doc/` by a Python pipeline in [`ingest/`](ingest/README.md):
+A Python pipeline in [`ingest/`](ingest/README.md) builds the graph from the PDFs in `doc/`. The OIC forms are cut from the official registrar-order PDFs by `ingest/split_sources.py`, which checks each order's sha256 first:
 
-1. **Extract:** read the PDFs with PyMuPDF and repair broken Thai glyphs (duplicated tone marks, stray glyphs, zero-width spacing), recover tables, and measure quality. Dictionary coverage of the 2025 edition goes from ~76% to ~99.6%.
-2. **Structure:** split pages into sections, clauses and chunks.
-3. **Build:** merge them with the hand-reviewed coverage graph (`ingest/graph.py`, `ingest/graph_ext.py`), check every reference, and write `public/js/data.js`.
+1. Extract: read the PDFs with PyMuPDF, repair broken Thai glyphs (duplicated tone marks, stray glyphs, zero-width spacing), recover tables and measure text quality. For the 2025 edition, the share of words found in a Thai dictionary rises from about 76% to 99.6%.
+2. Structure: split the pages into sections, clauses and chunks.
+3. Build: merge them with the hand-reviewed coverage graph (`ingest/graph.py`, `ingest/graph_ext.py`), check every reference and write `public/js/data.js`.
 
-Requires **Python 3.11+**. Use a virtual environment: the library versions are pinned, because a different PyMuPDF version extracts text differently and the build checks then fail.
+You need Python 3.11 or newer. Use a virtual environment with the pinned versions, because another PyMuPDF version extracts the text differently and the build checks then fail.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate                          # Windows: .venv\Scripts\activate
 pip install -r ingest/requirements.txt             # pymupdf, pythainlp (pinned)
 
-python -I ingest/extract.py                        # PDF → ingest/out/pages/*.json
-python -I ingest/build_data.py                     # → public/js/data.js
+python -I ingest/extract.py                        # writes ingest/out/pages/*.json
+python -I ingest/build_data.py                     # writes public/js/data.js
 python -I -m unittest discover -s ingest/tests -v  # unit tests
-npm run eval                                       # router + BM25 eval set, fails on regression
+npm run eval                                       # question-understanding test, fails on regression
 ```
 
-With the pinned versions, rebuilding reproduces the committed `data.js` byte for byte. `ingest/out/` is generated and not committed.
+With the pinned versions, a rebuild reproduces the committed `data.js` byte for byte. `ingest/out/` is generated and not committed.
 
-**Current dataset:** 10 documents · 901 chunks · 11 plans (Type 1, 2+, 3+, 2, 3, 4, 4 Protection, EV Type 1–3, and Compulsory Motor Insurance) × 8 coverage topics · 213 condition/exclusion/deductible/entitlement nodes · 10 general policy terms.
-Wordings are the 1 January 2025 edition, except Type 4, Type 4 Protection and Compulsory Motor Insurance, which are still the 2020 edition.
+The current dataset has 23 documents and 1,417 chunks. It covers 10 plans (Type 1, 2+, 3+, 2, 3, 4, EV Types 1 to 3, and Compulsory Motor Insurance) across 8 coverage topics, with 373 condition, exclusion, deductible, entitlement and note details, 29 deadlines and duties, and 12 general policy terms. Two of those terms come from the 46/2567 premium tariff rather than a policy wording: what the premium is worked out from, and which other discounts the tariff allows.
+Types 1, 2, 3, 2+, 3+ and the EV types are an insurer's published copies of the 1 January 2025 wordings. Type 4 and Compulsory Motor Insurance are the official OIC forms attached to registrar order 46/2567, which applies to every car from 1 January 2026. Two more documents from the same order are searched but have no column in the matrix: Type 4 sold together with Compulsory Motor Insurance, and endorsements ร.ย.04 to ร.ย.31, which include flood, natural disaster, hazardous goods and alcohol-free cover.
+Twelve legal documents are searched alongside the policies: the Motor Vehicle Accident Victims Protection Act, the ministerial regulations on initial damages and on alcohol testing, registrar orders 51/2568 (new CMI limits and a 20 million baht TPBI floor) and 17/2569 (CMI policy period), the general rules of the 46/2567 tariff, the OIC notice on claim-payment deadlines (2023), the OIC arbitration guide and Q&A, and the insurance title and section 448 of the Civil and Commercial Code.
+
+## Evaluation
+
+The tests cover the steps that decide what Claude gets to see: how the question is understood, which clauses the search finds, what ends up in the context, and how the policy conditions are evaluated. None of them calls Claude, so they do not grade the wording of the final answer. That is tracked through [answer feedback](#answer-feedback) instead.
+
+Each test loads the page's own `route.js`, `search.js`, `rules.js` and `context.js` in Node, so it runs the same code as the browser. The expected results were written by hand from the graph and the policy wording, not taken from search output.
+
+| What is tested | Test data | A case passes when | Result |
+|---|---|---|---|
+| Question understanding | 109 hand-written questions | The router finds every expected label: plans, coverage topics, flags such as EV, question type, and whether the question is out of scope or off topic. For the 29 questions that have a gold clause, that clause must also be among the clauses sent to Claude. | 109/109 |
+| Understanding of reworded questions | 84 rewordings of those questions. Half were used to choose synonyms and half were held out. | Every expected plan, coverage, event and risk factor is found | 57/84, up from 46 before the synonym additions and node search |
+| Clause search | 146 questions in everyday language, each labelled with the clause that answers it. 125 are answered by a plan's own wording and 21 by an endorsement or a law. | Recall@5 counts the questions whose answering clause is in the top 5 results. MRR@10 averages 1/rank of the first answering clause in the top 10. For the 21, the answer counts as found when it is among the up to 8 hits the search returns. | Plan wording: Recall@5 78%, MRR@10 0.58 (plain BM25: 66%, 0.45). Endorsements and laws: 12/21 |
+| Context sent to Claude | The same 146 questions | The full text of the answering clause is in the final context, after pruning | 131/146 (plan wording 117/125, endorsements and laws 14/21) |
+| Condition rules | 65 scenarios, each a plan, a coverage and a set of facts | The rule evaluator returns the expected outcome (covered, covered with conditions, not covered, excluded or depends) and, where the scenario gives them, the expected deductible and follow-up question. For the 16 scenarios written as a question, the facts read from the question must match as well. | 65/65 |
+| Graph consistency | The whole graph | The lint finds no place where the graph contradicts the policy text, such as a "not covered" cell that still carries a deductible | 0 errors |
+
+What changed the results (each script writes its full tables and ablations to `ingest/out/`):
+
+- Expanding the query with the graph's synonyms gave the largest single gain in clause search, 9 to 11 points of Recall@5. Adding the clause heading and section to the index added 6 points of Recall@1.
+- Pruning the subgraph makes the context 26% smaller on the clause-search questions and 37% smaller on the question-understanding set. The answering clause's text drops out for 2 of the 146 clause-search questions.
+- When the synonym lists find no event, the node search fallback added 7 correct links and no wrong ones on the reworded questions. Six of the seven were held-out rewordings, where the added synonyms had not helped at all.
+- Ranking laws and endorsements together with the policy wording cut plan-wording Recall@1 from 46% to 30%, because short legal sections share common words with almost any question. Down-weighting them did not help. Putting their hits after the plan's top 5, at most 3 of them, kept the plan-wording figures where they were and still brought the answering law or endorsement into the context for 14 of 21 questions. Five deadline nodes that cite the law (time limits for suing, claim payment, initial damages, the CMI policy period) brought two more of those answers into the context.
+- Dense retrieval (bge-m3 with RRF) was tested and left out. It raised clause-search Recall@5 by 8 points, but on the 17 gold-clause questions of the understanding set it fell from 100% to 82%, and it needs a 587 MB model running on a server.
+
+Two caveats. The clause-search questions were written by someone who had seen the synonym lists, so the expansion gain may be optimistic. The pruning threshold and the limit of 3 hits from laws and endorsements were also tuned on those same questions.
+
+```bash
+npm run eval                                  # question understanding, fails on regression (--ablate: context size per retrieval step)
+node ingest/eval_retrieval.mjs                # clause search per search config (--context: context sent to Claude, --paraphrase: reworded questions)
+node ingest/eval_rules.mjs --strict           # condition rules
+node ingest/lint_graph.mjs --strict           # graph consistency
+```
 
 ## Answer feedback
 
-Every answer has 👍/👎, and 👎 can add a reason and comment. The server appends one JSON line per rating to `feedback/feedback.jsonl`, holding the question, answer, cited clauses, router output and data version. It does not store user identity. Ratings that fail to send are queued in the browser and retried.
+Every answer has a thumbs up and a thumbs down button, and a thumbs down can include a reason and a comment. The server appends one JSON line per rating to `feedback/feedback.jsonl`, with the question, the answer, the cited clauses, the router output and the data version. It does not record who the user is. A rating that fails to send waits in the browser and is sent again later.
 
 ```bash
-node ingest/feedback_report.mjs             # summary → ingest/out/feedback.md
-node ingest/feedback_report.mjs --to-eval   # draft eval cases from 👎 → ingest/eval/candidates.json
+node ingest/feedback_report.mjs             # writes a summary to ingest/out/feedback.md
+node ingest/feedback_report.mjs --to-eval   # turns thumbs-down answers into draft eval cases in ingest/eval/candidates.json
 ```
 
 ## Limitations
 
-- **Older editions:** Type 4, Type 4 Protection and Compulsory Motor Insurance use the 2020 wordings, because no newer edition is in `doc/`.
-- **Out of scope:** other insurance types, premium prices and choosing an insurer get a standard reply; that data is not in the system.
-- **Off-topic questions:** questions unrelated to insurance or cars do not touch the graph. Mid-conversation follow-ups ("explain more") are answered from the chat context.
-- **Schedule amounts:** sums insured and deductibles "as stated in the schedule" vary per policy and are not in the data.
-- **Interpretive readings:** 42 graph edges are interpretations, not literal wording (e.g. flood under Type 1). 35 are provisionally accepted ([`ingest/interp_review.py`](ingest/interp_review.py)) and still awaiting claims-team confirmation ([`research/b19_review/`](research/b19_review/README.md)).
+- Types 1, 2, 3, 2+, 3+ and the EV types are an insurer's copies, not the OIC forms. A diff against orders 46/2567 and 47/2566 found Type 3 identical in substance and a few small differences in the others. The EV transfer clause is newer than 47/2566, probably from order 45/2567, which is not in the data.
+- Order 16/2569, the TGIA interpretation manual and the inter-insurer agreements are not in the data, because their only copies are on sites this project does not fetch from. The Civil Code copy is the 2009 consolidated edition.
+- Two legal documents were scans or had no usable text layer and were turned into text by OCR or glyph decoding and then checked by hand: the 2023 claims notice and the 2024 alcohol-testing regulation. Quote them with care.
+- Questions about endorsements and laws are answered less reliably than questions about the policy wording (14 of 21 against 117 of 125 in the context test), because everyday words often differ from the legal wording and most of these clauses have no graph node yet.
+- Other kinds of insurance, premium prices and the choice of insurer are out of scope. These questions get a standard reply, because the data has none of that.
+- The data has the rules of the 46/2567 premium tariff but none of its tables in baht. It can say what the premium depends on (use, size, the driver's level from 1 to 5, car group, car age, sum insured), which discounts the tariff allows and by how much, the rate caps for flood, natural disaster and dealer repair cover, and that the premium may not be paid in instalments. A question that asks for a price as well gets the rule and a note that the price is not in the data. The tariff covers Types 1 to 5 only. The EV tariff is not in the data.
+- The Type 4 form gives a no-claim discount of up to 50% (four steps) whatever the car is used for. The tariff gives up to 40% (three steps) to a car in personal use and 50% only to other uses. The Type 4 answer quotes both and says to check with the insurer which applies.
+- Questions about phone numbers, hotlines or claim status get a fixed reply with three numbers: the OIC hotline 1186, the Road Accident Victims Protection Company on 1791, and Viriyah on 1557. Each was checked on 6 December 2026 against the organisation's own publication: two OIC consumer publications, the CMI policy wording issued by the Road Accident Victims Protection Company, and Viriyah's claim and contact pages. Numbers change, so check them again before giving them to a customer. The data has nothing on each insurer's apps, online claims or claim tracking. The policy wording does say an accident may be reported through an app, so that question gets a normal answer.
+- Questions unrelated to insurance or cars do not touch the graph. Follow-ups such as "explain more" are answered from the conversation so far.
+- Sums insured and deductibles that the wording leaves to the policy schedule differ from policy to policy and are not in the data.
+- 41 readings in the graph are interpretations rather than literal wording, for example flood cover under Type 1. 34 of them are provisionally accepted ([`ingest/interp_review.py`](ingest/interp_review.py)) and still need confirmation from a claims team.
 
 ## License
 
-The source code in this repository is released under the [MIT License](LICENSE), Copyright (c) 2026 Chanon A.
+Copyright (c) 2026 Chanon A. All rights reserved, except as granted by the license.
 
-The MIT License does **not** cover:
+The source code is available under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may use, study, change and share it for noncommercial purposes only, such as personal study, research, hobby projects, and use by schools, charities and public institutions.
 
-- **Policy wordings:** the PDFs in `doc/` and the policy text derived from them in `public/js/data.js` belong to their respective publishers.
-- **Third-party files:** Cytoscape.js (`public/vendor/`, MIT, The Cytoscape Consortium, license header kept in the file) and the IBM Plex Sans Thai and Sarabun web fonts (`public/fonts/`, SIL Open Font License 1.1, copyright IBM Corp. and The Sarabun Project Authors; license texts in [`public/fonts/`](public/fonts/)).
+**Commercial use of any kind requires prior written permission from the copyright holder.** This includes using the code in a product or service, in a business's own operations, or for client work. To ask for a commercial license, contact the owner through [GitHub](https://github.com/Nothingtaro).
+
+Some files in this repository are not covered by the license:
+
+- The policy wordings in `doc/`, and the policy text taken from them in `public/js/data.js`, belong to their publishers.
+- Cytoscape.js in `public/vendor/` is under the MIT license (The Cytoscape Consortium), and its license header is kept in the file. The IBM Plex Sans Thai and Sarabun web fonts in `public/fonts/` are under the SIL Open Font License 1.1 (copyright IBM Corp. and The Sarabun Project Authors), with the license texts in [`public/fonts/`](public/fonts/).
 
 ## Disclaimer
 
-This is an independent research project. It is **not** insurance or legal advice and is not affiliated with any insurer.
-Always check the policy wording and schedule of your own policy. The policy documents in `doc/` belong to their respective publishers.
+This is an independent research project. It is not insurance or legal advice, and it is not affiliated with any insurer.
+Check the wording and schedule of your own policy. The policy documents in `doc/` belong to their publishers.

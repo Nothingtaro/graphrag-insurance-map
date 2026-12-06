@@ -4,13 +4,12 @@
     nodeCov: '#2F6DB5', nodeCond: '#C2860F', nodeDed: '#7A5AA6', nodeExcl: '#B5412E', nodeExc: '#0F7B6C', nodeNote: '#8A94A3',
     nodeBen: '#2F7FA6', nodeTopic: '#55627A', nodeVehicle: '#334155', nodeEvent: '#0E7490', nodeFactor: '#7C3AED' };
   const FONT = 'IBM Plex Sans Thai, sans-serif';
-  const STATUS = { C: 'คุ้มครอง', K: 'คุ้มครองแบบมีเงื่อนไข', N: 'ไม่คุ้มครอง' };
+  // graph labels shared with the retrieval module (public/js/context.js)
+  const { STATUS, KIND } = makeContext.LABELS;
   const STATUS_EDGE = { C: 'คุ้มครอง', K: 'มีเงื่อนไข', N: 'ไม่คุ้มครอง' };
-  const KIND = { cond: 'เงื่อนไข', ded: 'ค่าเสียหายส่วนแรก', excl: 'ข้อยกเว้น', exc: 'ข้อยกเว้นใช้ไม่ได้เมื่อ', why: 'เหตุที่ไม่คุ้มครอง', note: 'หมายเหตุ', ben: 'สิทธิที่ได้รับ' };
   const KIND_EDGE_TH = { cond: 'ต้องเป็นไปตาม', ded: 'มีส่วนแรก', excl: 'ยกเว้น', why: 'เพราะ', note: 'หมายเหตุ', ben: 'ได้สิทธิ', exc: 'ข้อยกเว้นใช้ไม่ได้เมื่อ' };
   const KIND_EDGE = { cond: 'REQUIRES', ded: 'SUBJECT_TO', excl: 'EXCLUDED_BY', why: 'NOT_COVERED_BECAUSE', note: 'ANNOTATED_BY', ben: 'ENTITLES', exc: 'HAS_EXCEPTION' };
   const KIND_COLOR = { cond: C.nodeCond, ded: C.nodeDed, excl: C.nodeExcl, why: C.nodeExcl, exc: C.nodeExc, note: C.nodeNote, ben: C.nodeBen };
-  const KIND_VIA = { cond: 'เงื่อนไข: ', ded: 'ส่วนแรก: ', excl: 'ข้อยกเว้น: ', exc: 'ข้อยกเว้นใช้ไม่ได้เมื่อ: ', why: 'เหตุที่ไม่คุ้มครอง: ', note: 'หมายเหตุ: ', ben: 'สิทธิ: ' };
   const META = D.meta || {};
   const SOURCE_NOTE = META.summary || 'เงื่อนไขกรมธรรม์ประกันภัยรถยนต์ของวิริยะประกันภัย';
   // general terms of a policy (payment, discounts, cancellation ...), per plan
@@ -18,15 +17,11 @@
   const topic = id => TOPICS.find(t => t.id === id);
   const termOf = (pid, tid) => (TERMS[pid] || {})[tid];
   const topicsFor = pid => TOPICS.filter(t => termOf(pid, t.id));
+  // routing (route.js), text search (search.js) and retrieval (context.js) are DOM-free and shared with ingest/*.mjs
+  const RT = makeRouter(D), SX = makeSearch(D);
+  const CX = makeContext(D, { router: RT, search: SX, rules: typeof makeRules === 'function' ? makeRules(D) : null });
   // reverse index: clause -> where it is used in the graph
-  const LINKS = {};
-  const link = (k, l) => { (LINKS[k] = LINKS[k] || []); if (!LINKS[k].some(x => x.plan === l.plan && x.cov === l.cov && x.topic === l.topic && x.via === l.via)) LINKS[k].push(l); };
-  D.plans.forEach(p => D.coverages.forEach(c => {
-    const g = D.grants[p.id][c.id];
-    g.clauses.forEach(k => link(k, { plan: p.id, cov: c.id, via: 'ข้อตกลงคุ้มครอง' }));
-    g.details.forEach(d => D.details[d].clauses.forEach(k => link(k, { plan: p.id, cov: c.id, via: (KIND_VIA[D.details[d].kind] || '') + D.details[d].name })));
-  }));
-  D.plans.forEach(p => topicsFor(p.id).forEach(t => termOf(p.id, t.id).clauses.forEach(k => link(k, { plan: p.id, topic: t.id, via: 'เงื่อนไขทั่วไป' }))));
+  const LINKS = CX.LINKS;
   const hitRank = {};
 
   const svgUri = s => 'data:image/svg+xml;utf8,' + encodeURIComponent(s);
@@ -56,6 +51,7 @@
     more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
     trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
     panel: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+    panelright: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
     expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
     collapse: '<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="m14 10 7-7"/><path d="m3 21 7-7"/>',
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
@@ -672,7 +668,7 @@
     const c = D.clauses[k];
     return `${crumbs()}
       <h3>${esc(c.ref)}</h3>
-      <p class="meta">${esc(D.docs[c.doc].title)}</p>
+      <p class="meta">${esc(D.docs[c.doc].title)}${D.docs[c.doc].issuer ? ' · ' + esc(D.docs[c.doc].issuer) : ''}</p>
       ${citeCard(k, true)}
       ${linksHtml(k)}
       <div class="note">ข้อความดึงอัตโนมัติจาก PDF ก่อนใช้งานจริงควรตรวจทานกับต้นฉบับ</div>`;
@@ -735,6 +731,8 @@
     const chat = t === 'chat';
     tabChat.setAttribute('aria-selected', chat); tabCtx.setAttribute('aria-selected', !chat);
     chatPane.hidden = !chat; ctxPane.hidden = chat;
+    // anything that shows a tab (a matrix cell, a graph node) needs the panel, so a folded panel opens again
+    if (!isMobile() && document.body.classList.contains('aside-off')) setAsideOff(false);
     // on a phone the panel's two tabs are screens of their own: opening details goes to that screen
     if (isMobile() && screen !== t) setScreen(t);
   }
@@ -829,12 +827,15 @@
     fraud: { q: 'ถ้าเคลมเป็นเท็จจะเป็นอย่างไร', a: 'บริษัทไม่จ่าย และยกเลิกกรมธรรม์ได้ทันทีโดยไม่คืนเบี้ย' },
     ncb: { q: 'ไม่เคยเคลม ปีหน้าได้ลดเบี้ยไหม', a: 'ได้ รถส่วนบุคคลลด 20% ในปีแรก และสะสมได้ถึง 40%' },
     malus: { q: 'เคลมบ่อย เบี้ยจะขึ้นไหม', a: 'ขึ้น ถ้าปีเดียวเป็นฝ่ายผิด 2 ครั้งขึ้นไปและยอดเคลมเกิน 2 เท่าของเบี้ย' },
+    rating: { q: 'เบี้ยคิดจากอะไรบ้าง', a: 'เบี้ยพื้นฐานของประเภทกรมธรรม์ ปรับตามการใช้รถ ขนาดรถ ระดับผู้ขับขี่ 1–5 กลุ่มรถ อายุรถ และทุนประกัน' },
+    discount: { q: 'นอกจากประวัติดี มีส่วนลดอะไรอีก', a: 'รถตั้งแต่ 3 คัน ติดกล้อง ติดตั้งแอปแจ้งอุบัติเหตุ ซื้อตรงกับบริษัท รถใหม่ที่ทำประเภท 1 และรับส่วนแรกเอง' },
     deny: { q: 'บริษัทไม่ยอมจ่ายทั้งที่ควรจ่าย', a: 'ถ้าฟ้องแล้วบริษัทแพ้ บริษัทต้องจ่ายพร้อมดอกเบี้ย 15% ต่อปี' },
     dispute: { q: 'ไม่เห็นด้วยกับบริษัท ต้องขึ้นศาลไหม', a: 'ไม่จำเป็น เลือกให้คนกลางของ คปภ. (อนุญาโตตุลาการ) ตัดสินได้ และบริษัทต้องยอม' }
   };
   const FAQ_GROUPS = [
     ['ตอนซื้อ ขาย หรือยกเลิก', ['pay', 'transfer', 'cancel']],
     ['เมื่อเกิดเหตุ', ['claim', 'genexcl', 'fraud']],
+    ['เบี้ยคิดจากอะไร', ['rating', 'discount']],
     ['เบี้ยปีถัดไป', ['ncb', 'malus']],
     ['เมื่อมีปัญหากับบริษัท', ['deny', 'dispute']]
   ];
@@ -863,9 +864,11 @@
     const oddNote = document.getElementById('faqOdd');
     if (oddNote) {
       const plans = D.plans.filter(p => odd.has(p.name));
-      const eds = [...new Set(plans.map(p => (D.docs[p.doc] || {}).edition).filter(Boolean))];
+      // name the edition only when it differs from the first plan's (ประเภท 4 is the 46/2567 form, the same year as the rest)
+      const baseEd = (D.docs[D.plans[0].doc] || {}).edition;
+      const eds = [...new Set(plans.map(p => (D.docs[p.doc] || {}).edition).filter(e => e && e !== baseEd))];
       oddNote.hidden = !plans.length;
-      oddNote.textContent = plans.length ? `${plans.map(p => p.name).join(', ')} ใช้เงื่อนไข${eds.length ? 'ฉบับปี ' + eds.join(', ') : 'ฉบับอื่น'} รายละเอียดบางข้อจึงต่างจากที่สรุปไว้ คลิกแต่ละข้อเพื่อดูถ้อยคำของแผนนั้น` : '';
+      oddNote.textContent = plans.length ? `${plans.map(p => p.name).join(', ')} ${eds.length ? 'ใช้เงื่อนไขฉบับปี ' + eds.join(', ') + ' ' : ''}ถ้อยคำบางข้อต่างจากที่สรุปไว้ คลิกแต่ละข้อเพื่อดูถ้อยคำของแผนนั้น` : '';
     }
     el.querySelectorAll('[data-term]').forEach(b => b.addEventListener('click', () => {
       const t = b.dataset.term, cur = state.plans[0];
@@ -899,51 +902,9 @@
   });
 
   // routing lives in route.js (shared with ingest/eval_route.mjs)
-  const { norm, resolvePlan, resolveCov, resolveTopic, route } = makeRouter(D);
-  // cap per clause sent to Claude; keep equal to CLAUSE_CHAR_LIMIT in ingest/build_data.py (longest clause today: 910)
-  const CLAUSE_CHAR_LIMIT = 1000;
-  const clauseOut = k => { const c = D.clauses[k]; return { clause_id: k, document: D.docs[c.doc].title, ref: c.ref, page: c.page, text: c.text.length > CLAUSE_CHAR_LIMIT ? c.text.slice(0, CLAUSE_CHAR_LIMIT) + '…' : c.text, meaning: c.plain }; };
+  const { norm, resolvePlan, resolveCov, resolveTopic, route } = RT;
 
-  // ---------- BM25 over every chunk of the policy wordings ----------
-  const SEG = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
-  const STOP = new Set(['และ', 'หรือ', 'ที่', 'ของ', 'ใน', 'การ', 'ให้', 'ได้', 'เป็น', 'จะ', 'ซึ่ง', 'นี้', 'กับ', 'โดย', 'แต่', 'ตาม', 'ไว้', 'ว่า', 'ก็', 'มี', 'ความ', 'ข้อ', 'แห่ง', 'ต่อ', 'จาก', 'เพื่อ', 'อัน', 'หาก', 'ทั้ง', 'ดังกล่าว', 'นั้น', 'ไป', 'มา', 'แก่', 'อยู่', 'เมื่อ', 'ถ้า', 'ไหม', 'อะไร', 'ยังไง', 'อย่างไร', 'บ้าง', 'คะ', 'ครับ', 'ค่ะ', 'จ่าย', 'คุ้มครอง', 'ประเภท', 'บริษัท', 'ประกันภัย', 'กรมธรรม์']);
-  const QX = [['ชั้น', 'ประเภท'], ['รถหาย', 'รถยนต์สูญหาย'], ['ขโมย', 'ลักทรัพย์'], ['เมา', 'เมาสุรา แอลกอฮอล์'], ['ชนเอง', 'ชน คู่กรณี'], ['ไม่มีคู่กรณี', 'คู่กรณี'], ['ไฟไหม้', 'ไฟไหม้'], ['ใบขับขี่', 'ใบอนุญาตขับขี่'],
-    ['แบต', 'แบตเตอรี่'], ['ที่ชาร์จ', 'เครื่องชาร์จ'], ['ตู้ชาร์จ', 'เครื่องชาร์จ'], ['wallbox', 'เครื่องชาร์จ'], ['สายชาร์จ', 'สายชาร์จ เครื่องชาร์จ'], ['ชาร์จ', 'ชาร์จ เครื่องชาร์จ']];
-  function toks(str) {
-    const s0 = String(str || '').toLowerCase().replace(/([\u0E00-\u0E7F])\s+(?=[\u0E00-\u0E7F])/g, '$1');
-    const out = [];
-    if (SEG) { for (const g of SEG.segment(s0)) { if (!g.isWordLike) continue; const w = g.segment.trim(); if (w.length > 1 && !STOP.has(w)) out.push(w); } }
-    else s0.split(/[\s,.()]+/).forEach(w => { if (w.length > 1 && !STOP.has(w)) out.push(w); });
-    return out;
-  }
-  const IDX = (() => {
-    const docs = Object.keys(D.clauses).map(k => { const c = D.clauses[k]; const tf = new Map(); const t = toks(c.ref + ' ' + c.text); t.forEach(w => tf.set(w, (tf.get(w) || 0) + 1)); return { k, tf, len: t.length }; });
-    const df = new Map(); docs.forEach(d => d.tf.forEach((_, w) => df.set(w, (df.get(w) || 0) + 1)));
-    const avg = docs.reduce((a, d) => a + d.len, 0) / docs.length;
-    return { docs, df, avg, N: docs.length };
-  })();
-  function bm25(query, opts) {
-    opts = opts || {};
-    let q = String(query);
-    QX.forEach(([a, b]) => { if (q.includes(a)) q += ' ' + b; });
-    const terms = [...new Set(toks(q))];
-    const k1 = 1.2, b = 0.75;
-    const res = [];
-    IDX.docs.forEach(d => {
-      if (opts.docs && !opts.docs.includes(D.clauses[d.k].doc)) return;
-      let sc = 0; const matched = [];
-      terms.forEach(w => {
-        const f = d.tf.get(w); if (!f) return;
-        const n = IDX.df.get(w);
-        const idf = Math.log(1 + (IDX.N - n + 0.5) / (n + 0.5));
-        sc += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * d.len / IDX.avg));
-        matched.push(w);
-      });
-      if (sc > 0) res.push({ k: d.k, score: sc, matched });
-    });
-    res.sort((x, y) => y.score - x.score);
-    return { terms, hits: res.slice(0, opts.top || 5) };
-  }
+  const { bm25 } = SX;
   function markHits(hits) {
     Object.keys(hitRank).forEach(k => delete hitRank[k]);
     hits.forEach((h, i) => { hitRank[h.k] = i + 1; });
@@ -955,7 +916,6 @@
       return `<button type="button" class="hit" data-cite="${h.k}"><span class="hr">${i + 1}</span><span class="ht">${esc(D.docs[c.doc].title.replace('เงื่อนไข', ''))} ${esc(c.ref)}</span><span class="hs">${h.score.toFixed(1)}</span><span class="hl2">${linked ? 'เชื่อมกราฟ ' + linked + ' จุด' : 'ไม่อยู่ในกราฟ'}</span></button>`;
     }).join('')}</div>`;
   }
-  const detailOut = id => { const d = D.details[id]; return { id, type: KIND[d.kind], name: d.name, description: d.desc, exception_to: d.exceptionOf || null, clause_ids: d.clauses }; };
 
   // live graph walk while the AI uses tools
   let walk = { grants: [], el: null, facts: null, allowed: new Set() };
@@ -984,89 +944,41 @@
     applyGraph();
   }
 
+  // what the retrieval module (context.js) does, shown on screen: trace steps, BM25 hits, the graph moving to what was looked up
+  const UI = {
+    step: walkStep,
+    allow: allowClauses,
+    search(r) { if (walk.el) { const d = document.createElement('div'); d.innerHTML = hitsHtml(r); walk.el.appendChild(d.firstChild); bindCites(walk.el); } markHits(r.hits); },
+    terms(t, p) { stop(); Object.assign(state, { question: null, focus: null, plans: [p], drills: [], topic: { plan: p, id: t } }); applyGraph(); },
+    overview(p) { stop(); state.question = null; state.focus = null; state.plans = [p]; state.drills = []; applyGraph(); },
+    grant(p, c, st) { walkGrant(p, c); addFact(plan(p).name + ' / ' + cov(c).name, st); },
+    compare(c) { D.plans.forEach(p => addFact(p.name + ' / ' + cov(c).name, D.grants[p.id][c].s)); }
+  };
   const TOOLS = [
     { name: 'search_chunks', description: 'ค้นข้อความในเงื่อนไขกรมธรรม์ทุกข้อด้วย BM25 คืนข้อที่เกี่ยวข้องที่สุดพร้อมคะแนน และบอกว่าแต่ละข้อเชื่อมกับแผน/ความคุ้มครองใดในกราฟ ใช้เป็นขั้นแรกเสมอ',
       inputSchema: { type: 'object', properties: { query: { type: 'string' }, plan: { type: 'string', description: 'ถ้าผู้ใช้ระบุแผน ให้ใส่ plan id เพื่อค้นเฉพาะเอกสารของแผนนั้น' } }, required: ['query'] },
-      execute: ({ query, plan: pl, plans: pls }) => {
-        const p = pl ? resolvePlan(pl) : null;
-        // `plans` is internal (retrieve): several named plans -> search only their documents
-        const docs = p ? [plan(p).doc] : (pls && pls.length ? [...new Set(pls.map(x => plan(x).doc))] : null);
-        const r = bm25(query, { docs, top: 5 });
-        walkStep('ค้นข้อความ: "' + query + '"' + (p ? ' ใน' + D.docs[plan(p).doc].title : docs ? ' ใน' + docs.map(d => D.docs[d].title).join(', ') : ''));
-        if (walk.el) { const d = document.createElement('div'); d.innerHTML = hitsHtml(r); walk.el.appendChild(d.firstChild); bindCites(walk.el); }
-        markHits(r.hits);
-        allowClauses(r.hits.map(h => h.k));
-        return { query_terms: r.terms, hits: r.hits.map(h => ({ ...clauseOut(h.k), score: +h.score.toFixed(2),
-          graph_links: (LINKS[h.k] || []).map(l => l.topic ? { plan_id: l.plan, topic_id: l.topic, via: l.via } : { plan_id: l.plan, coverage_id: l.cov, via: l.via }) })) };
-      } },
-    { name: 'get_policy_terms', description: 'ดึงเงื่อนไขทั่วไปของกรมธรรม์ที่ไม่ได้ผูกกับความคุ้มครองเรื่องใด เช่น ส่วนลดประวัติดี การเพิ่มเบี้ย การยกเลิกและคืนเบี้ย การโอนหรือขายรถ การแจ้งเคลม การชำระเบี้ย ใส่ plan เพื่อดูของแผนเดียว ถ้าไม่ใส่จะได้ทุกแผน โดยรวมแผนที่ถ้อยคำเหมือนกันไว้ด้วยกัน',
+      execute: args => CX.T.searchChunks(args, UI) },
+    { name: 'get_policy_terms', description: 'ดึงเงื่อนไขทั่วไปของกรมธรรม์ที่ไม่ได้ผูกกับความคุ้มครองเรื่องใด เช่น ส่วนลดประวัติดี การเพิ่มเบี้ย ปัจจัยคิดเบี้ยและส่วนลดอื่นตามพิกัดอัตราเบี้ย การยกเลิกและคืนเบี้ย การโอนหรือขายรถ การแจ้งเคลม การชำระเบี้ย ใส่ plan เพื่อดูของแผนเดียว ถ้าไม่ใส่จะได้ทุกแผน โดยรวมแผนที่ถ้อยคำเหมือนกันไว้ด้วยกัน',
       inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'topic id เช่น ncb หรือชื่อเรื่อง' }, plan: { type: 'string', description: 'plan id หรือชื่อแผน (ไม่บังคับ)' } }, required: ['topic'] },
-      execute: ({ topic: tp, plan: pl }) => {
-        const t = resolveTopic(tp), p = pl ? resolvePlan(pl) : null;
-        walkStep('ดูเงื่อนไขทั่วไป: ' + topic(t).name + (p ? ' ของ' + plan(p).name : ' ทุกแผน'));
-        if (p) {
-          const x = termOf(p, t);
-          if (!x) return { topic_id: t, topic: topic(t).name, plan_id: p, plan: plan(p).name, found: false, note: 'เงื่อนไขของแผนนี้ไม่มีเรื่องนี้' };
-          allowClauses(x.clauses);
-          stop(); Object.assign(state, { question: null, focus: null, plans: [p], drills: [], topic: { plan: p, id: t } }); applyGraph();
-          return { topic_id: t, topic: topic(t).name, plan_id: p, plan: plan(p).name, summary: x.sum, clauses: x.clauses.map(clauseOut) };
-        }
-        const groups = new Map();
-        D.plans.forEach(pp => { const x = termOf(pp.id, t), k = x ? x.sum : ''; if (!groups.has(k)) groups.set(k, { plans: [], x }); groups.get(k).plans.push(pp.name); });
-        const by_plan = [...groups.values()].map(gp => gp.x
-          ? { plans: gp.plans, summary: gp.x.sum, clauses: gp.x.clauses.slice(0, 3).map(clauseOut) }
-          : { plans: gp.plans, summary: 'ไม่มีเรื่องนี้ในเงื่อนไขของแผน' });
-        allowClauses(by_plan.flatMap(o => (o.clauses || []).map(c => c.clause_id)));
-        return { topic_id: t, topic: topic(t).name, by_plan };
-      } },
+      execute: args => CX.T.policyTerms(args, UI) },
     { name: 'get_plan_overview', description: 'สรุปว่าแผนประกันหนึ่งคุ้มครองแต่ละเรื่องหรือไม่ (สถานะทุกความคุ้มครองของแผน)',
       inputSchema: { type: 'object', properties: { plan: { type: 'string', description: 'plan id เช่น p2p หรือชื่อแผน' } }, required: ['plan'] },
-      execute: ({ plan: pl }) => {
-        const p = resolvePlan(pl);
-        walkStep('ดูภาพรวมแผน ' + plan(p).name);
-        stop(); state.question = null; state.focus = null; state.plans = [p]; state.drills = []; applyGraph();
-        return { plan_id: p, plan: plan(p).name, description: plan(p).desc || '', coverages: D.coverages.map(c => ({ coverage_id: c.id, name: c.name, status: STATUS[D.grants[p][c.id].s] })) };
-      } },
+      execute: args => CX.T.planOverview(args, UI) },
     { name: 'get_coverage', description: 'ดึงรายละเอียดความคุ้มครองหนึ่งเรื่องของแผนหนึ่ง: สถานะ สรุป เงื่อนไข ค่าเสียหายส่วนแรก ข้อยกเว้น และข้อในกรมธรรม์ที่อ้างอิง',
       inputSchema: { type: 'object', properties: { plan: { type: 'string' }, coverage: { type: 'string', description: 'coverage id เช่น flood หรือชื่อเรื่อง' } }, required: ['plan', 'coverage'] },
-      execute: ({ plan: pl, coverage: cv }) => {
-        const p = resolvePlan(pl), c = resolveCov(cv), g = D.grants[p][c];
-        walkStep('เดินจาก ' + plan(p).name + ' ไป ' + cov(c).name);
-        walkGrant(p, c);
-        addFact(plan(p).name + ' / ' + cov(c).name, g.s);
-        allowClauses([...g.clauses, ...g.details.flatMap(d => D.details[d].clauses)]);
-        return { plan_id: p, plan: plan(p).name, coverage_id: c, coverage: cov(c).name, status: STATUS[g.s], summary: g.sum,
-          details: g.details.map(detailOut), clauses: [...new Set([...g.clauses, ...g.details.flatMap(d => D.details[d].clauses)])].map(clauseOut) };
-      } },
+      execute: args => CX.T.coverage(args, UI) },
     { name: 'compare_plans', description: 'เทียบความคุ้มครองเรื่องเดียวกันข้ามทุกแผน ใช้เมื่อผู้ใช้ไม่ระบุแผนหรือถามเปรียบเทียบ',
       inputSchema: { type: 'object', properties: { coverage: { type: 'string' } }, required: ['coverage'] },
-      execute: ({ coverage: cv }) => {
-        const c = resolveCov(cv);
-        walkStep('เทียบเรื่อง ' + cov(c).name + ' ทุกแผน');
-        D.plans.forEach(p => addFact(p.name + ' / ' + cov(c).name, D.grants[p.id][c].s));
-        return { coverage_id: c, coverage: cov(c).name, plans: D.plans.map(p => ({ plan_id: p.id, plan: p.name, status: STATUS[D.grants[p.id][c].s], summary: D.grants[p.id][c].sum })) };
-      } },
+      execute: args => CX.T.comparePlans(args, UI) },
     { name: 'search_terms', description: 'ค้นเงื่อนไข ข้อยกเว้น หรือข้อในกรมธรรม์ด้วยคำสำคัญ เช่น แอลกอฮอล์ ใบขับขี่ ส่วนแรก เช่าซื้อ',
       inputSchema: { type: 'object', properties: { keyword: { type: 'string' } }, required: ['keyword'] },
-      execute: ({ keyword }) => {
-        const n = norm(keyword);
-        walkStep('ค้นคำว่า "' + keyword + '"');
-        const details = Object.keys(D.details).filter(id => !id.startsWith('base_') && norm(D.details[id].name + D.details[id].desc).includes(n)).slice(0, 8).map(id => ({
-          ...detailOut(id),
-          used_in: D.plans.flatMap(p => D.coverages.filter(c => D.grants[p.id][c.id].details.includes(id)).map(c => ({ plan_id: p.id, coverage_id: c.id })))
-        }));
-        const clauses = Object.keys(D.clauses).filter(k => norm(D.clauses[k].text + D.clauses[k].ref).includes(n)).slice(0, 6).map(clauseOut);
-        allowClauses([...details.flatMap(d => d.clause_ids), ...clauses.map(c => c.clause_id)]);
-        return { details, clauses };
-      } },
+      execute: args => CX.T.searchTerms(args, UI) },
     { name: 'get_clause', description: 'อ่านข้อความของข้อในกรมธรรม์ตาม clause id',
       inputSchema: { type: 'object', properties: { clause_id: { type: 'string' } }, required: ['clause_id'] },
-      execute: ({ clause_id }) => {
-        if (!D.clauses[clause_id]) throw new Error('ไม่พบ clause ' + clause_id);
-        walkStep('อ่าน ' + D.clauses[clause_id].ref);
-        allowClauses([clause_id]);
-        return clauseOut(clause_id);
-      } }
+      execute: args => CX.T.clause(args, UI) },
+    { name: 'diff_plans', description: 'เทียบสองแผนว่าต่างกันตรงไหน แยกตามความคุ้มครอง: สถานะ เงื่อนไขที่มีแค่แผนเดียว และเงื่อนไขเดียวกันที่ถ้อยคำต่างกัน ใช้เมื่อผู้ใช้ถามว่าสองแผนต่างกันอย่างไร',
+      inputSchema: { type: 'object', properties: { plan_a: { type: 'string' }, plan_b: { type: 'string' }, coverages: { type: 'array', items: { type: 'string' }, description: 'coverage id (ไม่บังคับ ไม่ใส่ = ทุกเรื่อง)' } }, required: ['plan_a', 'plan_b'] },
+      execute: args => CX.T.diffPlans(args, UI) }
   ];
 
   const PREAMBLE = [
@@ -1080,7 +992,7 @@
     '5.1 ใช้คำลงท้ายแบบผู้หญิงที่สุภาพตามหลักภาษาไทย: "ค่ะ" ท้ายประโยคบอกเล่าหรือรับคำ (เช่น ไม่คุ้มครองค่ะ) "คะ" ท้ายประโยคคำถามและหลังคำว่า นะ (เช่น ต้องการทราบแผนไหนคะ, ถามแยกอีกครั้งนะคะ) ห้ามใช้ "ครับ" ไม่ต้องลงท้ายทุกประโยค ใส่เฉพาะประโยคที่พูดกับผู้ใช้โดยตรงหรือประโยคปิดท้าย ไม่ใส่ใน bullet ที่เป็นข้อเท็จจริงสั้น ๆ ใช้คำแทนตัวว่า "ดิฉัน" หรือไม่ใช้คำแทนตัวเลย ห้ามใช้ "ผม" ถ้าผู้ใช้ขอให้เลือกแผน ให้บอกว่าเลือกแผนแทนผู้ใช้ไม่ได้ แล้วสรุปความต่างที่เกี่ยวกับเรื่องที่ผู้ใช้กังวลให้แทน',
     '6. ถ้าผู้ใช้ไม่ระบุแผน ให้ใช้ compare_plans หรือถามกลับสั้น ๆ',
     '7. ไม่แนะนำให้ซื้อแผนใด และไม่ตอบเรื่องที่อยู่นอกความคุ้มครองประกันรถยนต์',
-    '8. เรื่องที่ไม่ใช่ความคุ้มครองเรื่องใดเรื่องหนึ่ง เช่น ส่วนลดประวัติดี การยกเลิกและคืนเบี้ย การโอนรถ การแจ้งเคลม ให้ใช้ get_policy_terms',
+    '8. เรื่องที่ไม่ใช่ความคุ้มครองเรื่องใดเรื่องหนึ่ง เช่น ส่วนลดประวัติดี ปัจจัยคิดเบี้ย ส่วนลดอื่น การยกเลิกและคืนเบี้ย การโอนรถ การแจ้งเคลม ให้ใช้ get_policy_terms พิกัดอัตราเบี้ย (topic rating, discount) ให้กติกาและเปอร์เซ็นต์ แต่ไม่มีตารางเบี้ยเป็นบาท ห้ามคำนวณหรือประมาณเบี้ยเป็นจำนวนเงิน',
     'แผน (plan id): ' + D.plans.map(p => p.id + '=' + p.name).join(', '),
     'ความคุ้มครอง (coverage id): ' + D.coverages.map(c => c.id + '=' + c.name).join(', '),
     'เงื่อนไขทั่วไป (topic id): ' + TOPICS.map(t => t.id + '=' + t.name).join(', ')
@@ -1096,8 +1008,9 @@
   }
   let allowedNow = null, chipDoc = false;
   // when an answer cites several policies, the same ref (e.g. หมวดที่ 1 ข้อ 7.1) exists in each, so prefix the plan
-  const DOC_SHORT = { T1: 'ประเภท 1', T2: 'ประเภท 2', T3: 'ประเภท 3', T5: '2+/3+', T4: 'ประเภท 4', T4SG: 'ประเภท 4 ป้องกันภัย', EV1: 'EV1', EV2: 'EV2', EV3: 'EV3', CMI: 'พ.ร.บ.' };
-  const chipLabel = id => { const c = D.clauses[id]; return (chipDoc ? (DOC_SHORT[c.doc] || c.doc) + ' · ' : '') + c.ref; };
+  const DOC_SHORT = { T1: 'ประเภท 1', T2: 'ประเภท 2', T3: 'ประเภท 3', T5: '2+/3+', T4: 'ประเภท 4', T4C: 'ประเภท 4 รวม พ.ร.บ.', END: 'เอกสารแนบท้าย 46/2567', EV1: 'EV1', EV2: 'EV2', EV3: 'EV3', CMI: 'พ.ร.บ.' };
+  // documents added later (laws, registrar orders) bring their own label in sources.json "short"
+  const chipLabel = id => { const c = D.clauses[id]; return (chipDoc ? (DOC_SHORT[c.doc] || D.docs[c.doc].short || c.doc) + ' · ' : '') + c.ref; };
   function inline(s) {
     return esc(s)
       .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
@@ -1170,9 +1083,9 @@
   };
   // ---------- tooltips: one styled tip for every [data-tip] control (hover after a pause, or keyboard focus) ----------
   const tipEl = document.getElementById('tip');
-  let tipTimer = null, tipFor = null, tipHidAt = 0;
+  let tipTimer = null, tipFor = null, tipHidAt = 0, lastPointerY = -1;
   function showTip(el) {
-    if (!el.isConnected || !el.dataset.tip) return;
+    if (!el.isConnected || !el.dataset.tip || document.body.classList.contains('aside-drag')) return;
     if (el.hasAttribute('data-tip-rail') && !isRail()) return;
     tipFor = el; tipEl.textContent = el.dataset.tip; tipEl.hidden = false;
     const r = el.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
@@ -1180,6 +1093,11 @@
     if (el.dataset.tipSide === 'right' || el.hasAttribute('data-tip-rail')) {
       x = r.right + 8; y = r.top + (r.height - h) / 2;
       if (x + w > innerWidth - 8) { x = r.left + r.width / 2 - w / 2; y = r.bottom + 6; }
+    } else if (el.dataset.tipSide === 'left') {
+      // controls on the window's right edge (the folded panel's rail, the panel's resize edge)
+      // beside the pointer on a tall target such as the resize edge, else level with the control
+      const py = lastPointerY >= r.top && lastPointerY <= r.bottom && r.height > 60 ? lastPointerY : r.top + r.height / 2;
+      x = r.left - w - 8; y = py - h / 2;
     } else {
       x = r.left + r.width / 2 - w / 2; y = r.bottom + 6;
       if (y + h > innerHeight - 8) y = r.top - h - 6;
@@ -1194,6 +1112,7 @@
   }
   document.addEventListener('pointerover', e => {
     if (e.pointerType === 'touch') return;
+    lastPointerY = e.clientY;
     const el = e.target.closest('[data-tip]');
     if (el === tipFor) return;
     hideTip();
@@ -1207,7 +1126,7 @@
   document.addEventListener('focusin', e => {
     const el = e.target.closest && e.target.closest('[data-tip]');
     hideTip();
-    if (el && el.matches(':focus-visible')) showTip(el);
+    if (el && el.matches(':focus-visible')) { lastPointerY = -1; showTip(el); }
   });
   document.addEventListener('focusout', hideTip);
   document.addEventListener('pointerdown', hideTip, true);
@@ -1374,7 +1293,7 @@
     return { fb_id: turn.fid, chat_id: chat ? chat.id : null, kind: turn.k === 'preset' ? 'preset' : turn.note === NOTE_OOS ? 'oos' : 'llm',
       rating: fb.r || null, reasons: fb.reasons || [], comment: fb.comment || '',
       question: turn.q, answer, cited: [...new Set([...answer.matchAll(/\[\[\s*([a-z0-9_]+)\s*\]\]/gi)].map(x => x[1]))],
-      facts: turn.facts || [], route: routeSummary(turn.q), data_built: META.built || null, client_ts: new Date().toISOString() };
+      facts: turn.facts || [], route: routeSummary(turn.q), model: turn.model || null, data_built: META.built || null, client_ts: new Date().toISOString() };
   }
   let fbSeq = 0;
   function bindFb(m, turn, answer) {
@@ -1710,6 +1629,59 @@
   document.addEventListener('pointerdown', e => { if (!histMenu.hidden && !e.target.closest('#histMenu, .hist-more, #chatTitle')) closeMenu(); });
   histList.addEventListener('scroll', () => closeMenu(), { passive: true });
 
+  // ---------- model picker: the server's list (GET /api/health, via claude-local.js); the choice is kept in uiPrefs ----------
+  // Chats keep plain-text history, so switching models mid-chat is safe. The chat title keeps the server default.
+  const modelBtn = $('modelBtn'), modelMenu = $('modelMenu'), modelLbl = $('modelLbl');
+  let models = [], curModel = null;
+  function setModel(id, save) {
+    const m = models.find(x => x.id === id) || models[0];
+    if (!m) return;
+    curModel = m.id; modelLbl.textContent = m.label || m.id;
+    modelBtn.setAttribute('aria-label', 'โมเดล ' + (m.label || m.id) + ' เปลี่ยนได้');
+    modelBtn.dataset.tip = m.note ? (m.label || m.id) + ' · ' + m.note : 'เลือกโมเดล';
+    modelMenu.querySelectorAll('[data-model]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.model === curModel)));
+    if (save) { uiPrefs.model = curModel; saveUi(); }
+  }
+  function setupModels(info) {
+    models = info && Array.isArray(info.list) ? info.list.filter(m => m && typeof m.id === 'string') : [];
+    modelBtn.hidden = models.length < 2;
+    if (!models.length) { curModel = null; return; }
+    modelMenu.innerHTML = models.map(m => `<button type="button" role="menuitemradio" aria-checked="false" class="menu-item" data-model="${esc(m.id)}">`
+      + `<span class="mm-t"><span class="mm-l">${esc(m.label || m.id)}</span>${m.note ? `<span class="mm-n">${esc(m.note)}</span>` : ''}</span>`
+      + `<span class="mm-c">${ICON.check}</span></button>`).join('');
+    setModel(models.some(m => m.id === uiPrefs.model) ? uiPrefs.model : info.default, false);
+  }
+  function openModels() {
+    hideTip(); closeMenu();
+    modelMenu.hidden = false; modelBtn.setAttribute('aria-expanded', 'true');
+    // above the button (the composer sits at the bottom), right edges aligned; below it only when there is no room
+    const r = modelBtn.getBoundingClientRect(), w = modelMenu.offsetWidth, h = modelMenu.offsetHeight;
+    let top = r.top - h - 6;
+    if (top < 8) top = r.bottom + 6;
+    modelMenu.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
+    modelMenu.style.top = top + 'px';
+    (modelMenu.querySelector('[aria-checked="true"]') || modelMenu.querySelector('.menu-item')).focus();
+  }
+  function closeModels(refocus) {
+    if (modelMenu.hidden) return;
+    modelMenu.hidden = true; modelBtn.setAttribute('aria-expanded', 'false');
+    if (refocus) modelBtn.focus();
+  }
+  modelBtn.addEventListener('click', () => (modelMenu.hidden ? openModels() : closeModels(true)));
+  modelMenu.addEventListener('click', e => {
+    const it = e.target.closest('[data-model]'); if (!it) return;
+    setModel(it.dataset.model, true); closeModels(); input.focus();
+  });
+  modelMenu.addEventListener('keydown', e => {
+    const items = [...modelMenu.querySelectorAll('.menu-item')], i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); }
+    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); items[e.key === 'Home' ? 0 : items.length - 1].focus(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeModels(true); }
+    else if (e.key === 'Tab') closeModels();
+  });
+  document.addEventListener('pointerdown', e => { if (!modelMenu.hidden && !e.target.closest('#modelMenu, #modelBtn')) closeModels(); });
+  addEventListener('resize', () => closeModels());
+
   histList.addEventListener('click', e => {
     const more = e.target.closest('.hist-more');
     if (more) { hideTip(); openMenu(more); return; }
@@ -1890,90 +1862,34 @@
   }
   input.addEventListener('input', () => { autosize(); syncSend(); });
   // ---------- page-side retrieval (works on every viewer, one Claude call) ----------
-  const run = (name, args) => TOOLS.find(t => t.name === name).execute(args);
-  // B19 (ingest/interp_review.py): a reading accepted or confirmed is answered directly; "keep" still says what it depends on
-  const needsConfirm = n => n.interp && (n.interp_status === 'keep' || !n.interp_status) ? (n.interp_note || n.interp) : null;
+  // page-side retrieval: public/js/context.js builds the context; the hooks replay each step on screen
   function retrieve(text) {
-    const R = route(text), { plans: plansIn, covs: covsIn, topics: topicsIn, flags, vehicle } = R;
-    const ctx = {};
-    // phase B nodes: keep only what belongs to the plans asked about (all plans when none is named)
-    const docsIn = plansIn.length ? new Set(plansIn.map(p => plan(p).doc)) : null;
-    const inDocs = k => !docsIn || docsIn.has(D.clauses[k].doc);
-    const clausesOf = (ks, n) => { const out = ks.filter(inDocs).slice(0, n); allowClauses(out); return out.map(clauseOut); };
-    const detailsOf = ids => ids.filter(id => D.details[id] && D.details[id].clauses.some(inDocs)).slice(0, 8)
-      .map(id => { allowClauses(D.details[id].clauses.filter(inDocs)); return detailOut(id); });
-    const scen = [...R.events.map(id => ['เหตุการณ์', D.events.find(e => e.id === id)]), ...R.factors.map(id => ['ปัจจัย', D.factors.find(f => f.id === id)])];
-    if (scen.length) {
-      ctx.scenario = scen.slice(0, 4).map(([kind, n]) => ({ kind, type: n.type || 'event', name: n.name, description: n.desc,
-        needs_confirmation: needsConfirm(n), related: detailsOf(n.details), clauses: clausesOf(n.clauses, 3) }));
-      walkStep('เข้าใจเหตุการณ์: ' + scen.map(([, n]) => n.name).join(', '));
-    }
-    if (R.definitions.length) ctx.definitions = R.definitions.slice(0, 3).map(id => { const d = D.definitions.find(x => x.id === id);
-      return { term: d.term, description: d.desc, needs_confirmation: needsConfirm(d), clauses: clausesOf(d.clauses, 2) }; });
-    if (R.deadlines) ctx.deadlines = D.deadlines.filter(d => d.clauses.some(inDocs)).map(d => ({ kind: d.kind, who: d.who, when: d.when, what: d.what,
-      note: d.note || null, clauses: clausesOf(d.clauses, 1) }));
-    if (R.recovery) ctx.recovery = D.recovery.filter(r => r.clauses.some(inDocs)).map(r => ({ name: r.name, direction: r.dir, description: r.desc,
-      clauses: clausesOf(r.clauses, 1) }));
-    if (vehicle) {
-      ctx.vehicle = vehicle;
-      const k = vehicle.definition_clause;
-      // cite the EV definition whenever the car decides (or may decide) which wording applies
-      if (k && (flags.includes('not_bev') || flags.includes('ask_vehicle') || vehicle.cars.length)) { ctx.vehicle.definition = clauseOut(k); allowClauses([k]); }
-      const car = vehicle.cars.map(c => c.name).join(', ') || (vehicle.unknown_words.length ? vehicle.unknown_words.join(' ') + ' (ไม่รู้จัก)' : 'รถ');
-      walkStep('ระบุรถ: ' + car + (vehicle.electric === true ? ' → รถไฟฟ้าล้วน ใช้เงื่อนไข EV' : vehicle.electric === false ? ' → ไม่ใช่รถไฟฟ้าล้วน ใช้เงื่อนไขปกติ' : ' → ยังไม่รู้ว่าเป็นรถไฟฟ้าล้วนหรือไม่'));
-    }
-    if (flags.length) ctx.flags = flags;
-    if (R.qtype.length) ctx.question_type = R.qtype;
-    // only part of the question is outside the data (a fully out-of-scope one never reaches here, see ask())
-    if (R.oos) {
-      const o = D.out_of_scope.find(x => x.id === R.oos.id);
-      ctx.out_of_scope = { kind: o.kind, topic: o.name, note: o.reply.split('\n')[0] };
-      walkStep('ส่วนที่อยู่นอกข้อมูล: ' + o.name);
-    }
-    walk.entries = { cars: vehicle ? vehicle.cars.map(c => c.id) : [], events: R.events, factors: R.factors };
-    ctx.text_hits = run('search_chunks', { query: text, plan: plansIn.length === 1 ? plansIn[0] : undefined, plans: plansIn }).hits;
-    const covLinks = h => (h.graph_links || []).filter(l => l.coverage_id);
-    let grants = [];
-    // coverage-major: if the cap below cuts anything, whole comparisons survive and every named plan keeps some coverages
-    if (plansIn.length && covsIn.length) covsIn.forEach(c => plansIn.forEach(p => grants.push([p, c])));
-    else if (plansIn.length && !topicsIn.length) {
-      ctx.plan_overview = plansIn.map(p => run('get_plan_overview', { plan: p }));
-      ctx.text_hits.forEach(h => covLinks(h).forEach(l => { if (plansIn.includes(l.plan_id)) grants.push([l.plan_id, l.coverage_id]); }));
-    } else if (covsIn.length) {
-      ctx.comparisons = covsIn.map(c => run('compare_plans', { coverage: c }));
-    } else if (!topicsIn.length && ctx.text_hits[0] && covLinks(ctx.text_hits[0]).length && covLinks(ctx.text_hits[0]).length <= 3) {
-      covLinks(ctx.text_hits[0]).forEach(l => grants.push([l.plan_id, l.coverage_id]));
-    }
-    // general terms (discounts, cancellation, transfer ...): one plan if named, else every plan grouped by wording
-    if (topicsIn.length) ctx.policy_terms = topicsIn.slice(0, 3).flatMap(t => plansIn.length
-      ? plansIn.map(p => run('get_policy_terms', { topic: t, plan: p }))
-      : [run('get_policy_terms', { topic: t })]);
-    const seen = new Set();
-    grants = grants.filter(([p, c]) => { const k = p + c; if (seen.has(k)) return false; seen.add(k); return true; });
-    // 9 = 3 plans x 3 coverages (~21k chars of context); anything beyond is listed so the model does not read it as missing data
-    // other paths guess pairs from text hits, so keep them small
-    const explicit = plansIn.length && covsIn.length, cap = explicit ? 9 : 4;
-    if (explicit && grants.length > cap) ctx.omitted = grants.slice(cap).map(([p, c]) => plan(p).name + ' / ' + cov(c).name);
-    grants = grants.slice(0, cap);
-    ctx.graph_facts = grants.map(([p, c]) => run('get_coverage', { plan: p, coverage: c }));
-    return { ctx, linked: plansIn.length + covsIn.length + topicsIn.length + R.events.length + R.factors.length + R.definitions.length > 0
-      || !!vehicle || R.deadlines || R.recovery };
+    const r = CX.build(text, UI);
+    walk.entries = r.entries;
+    return r;
   }
   const RAG_RULES = [
     'คุณคือผู้ช่วยตอบคำถามความคุ้มครองประกันรถยนต์ภาคสมัครใจ ตอบจากข้อมูล JSON ที่ระบบค้นมาให้เท่านั้น ห้ามใช้ความรู้ทั่วไปหรือเงื่อนไขของบริษัทอื่น',
     'ข้อมูลมาจาก' + SOURCE_NOTE + ' ถ้าถามถึงฉบับอื่นหรือตัวเลขวงเงินในตารางกรมธรรม์ ให้บอกว่ายังไม่มีในข้อมูล',
-    'graph_facts คือสถานะจากกราฟ (เชื่อถือได้สูงสุด) comparisons คือการเทียบทุกแผน plan_overview คือภาพรวมแผน policy_terms คือเงื่อนไขทั่วไปของกรมธรรม์จากกราฟ (ส่วนลด การยกเลิก การโอนรถ ฯลฯ) text_hits คือข้อความที่ค้นเจอด้วย BM25 ซึ่งอาจไม่เกี่ยวข้องก็ได้ ถ้าขัดกัน ให้ยึด graph_facts และ policy_terms',
+    'graph_facts คือสถานะจากกราฟ (เชื่อถือได้สูงสุด) comparisons คือการเทียบทุกแผน plan_overview คือภาพรวมแผน policy_terms คือเงื่อนไขทั่วไปของกรมธรรม์จากกราฟ (ส่วนลด การยกเลิก การโอนรถ ฯลฯ) รวมกติกาจากพิกัดอัตราเบี้ย (rating, discount) ซึ่งให้เปอร์เซ็นต์ได้แต่ไม่มีเบี้ยเป็นบาท ห้ามคำนวณหรือประมาณเบี้ยเป็นจำนวนเงิน text_hits คือข้อความที่ค้นเจอด้วย BM25 ซึ่งอาจไม่เกี่ยวข้องก็ได้ ถ้าขัดกัน ให้ยึด graph_facts และ policy_terms',
     'ถ้า policy_terms ไม่ได้ระบุแผนและถ้อยคำต่างกันตามแผน ให้บอกความต่างนั้น',
     'scenario คือเหตุการณ์หรือปัจจัยที่ระบบเข้าใจจากคำถาม (เช่น ถอยชนเสา เพื่อนยืมรถ วิ่ง Grab เสพยา ฝ่ายผิด) พร้อมเงื่อนไขที่เกี่ยวข้อง (related) definitions คือคำนิยามในกรมธรรม์ deadlines คือกำหนดเวลาและหน้าที่ recovery คือการไล่เบี้ยหรือเรียกเงินคืน ใช้ประกอบ graph_facts ถ้า needs_confirmation มีค่า แปลว่าเล่มไม่ได้เขียนไว้ตรง ๆ เป็นการตีความ ให้บอกผู้ใช้ว่าควรยืนยันกับบริษัทก่อน ห้ามตอบเป็นข้อยุติ',
-    'พ.ร.บ. (plan cmi) คือประกันภาคบังคับ คุ้มครองเฉพาะชีวิตและร่างกาย ประกันภาคสมัครใจด้านชีวิตร่างกายคู่กรณีจ่ายส่วนที่เกินจาก พ.ร.บ. ตัวเลขใน พ.ร.บ. มาจากเงื่อนไขฉบับ 1 เมษายน 2563 ถ้าตอบตัวเลข ให้บอกว่าเป็นตามฉบับนี้และอาจมีการปรับปรุงแล้ว',
+    'พ.ร.บ. (plan cmi) คือประกันภาคบังคับ คุ้มครองเฉพาะชีวิตและร่างกาย ประกันภาคสมัครใจด้านชีวิตร่างกายคู่กรณีจ่ายส่วนที่เกินจาก พ.ร.บ. ตัวเลขใน พ.ร.บ. มาจากแบบกรมธรรม์ตามคำสั่งนายทะเบียนที่ 46/2567 ถ้าตอบตัวเลข ให้บอกว่าเป็นตามฉบับนี้',
     'vehicle คือรถที่ระบบจับได้จากคำถาม: electric=true ใช้เงื่อนไขรถยนต์ไฟฟ้า (EV), electric=false ใช้เงื่อนไขปกติ ถ้าผู้ใช้ระบุรุ่นรถ ให้บอกสั้น ๆ ในประโยคแรกว่ารุ่นนั้นใช้เงื่อนไขแบบไหน และอ้าง vehicle.definition เมื่อมี (นิยาม "รถยนต์" ในเงื่อนไข EV คือรถที่ขับเคลื่อนด้วยไฟฟ้าจากแบตเตอรี่เท่านั้น)',
     'flags: not_bev = รถเป็นไฮบริด/ปลั๊กอินไฮบริด/สันดาป จึงใช้เงื่อนไขปกติ ไม่ใช่เงื่อนไข EV (เช่นกติกาแบตเตอรี่ของ EV ไม่ใช้กับรถคันนี้) · ask_vehicle = ชื่อรุ่นหรือยี่ห้อนี้มีทั้งแบบไฟฟ้าล้วนและแบบอื่น ข้อมูลมีทั้งสองเงื่อนไข ถ้าคำตอบต่างกัน ให้สรุปสั้น ๆ ทั้งสองแบบแล้วถามกลับว่ารถเป็นไฟฟ้าล้วนหรือไม่ ถ้าเหมือนกันตอบได้เลย · unknown_vehicle = ระบบไม่รู้จักรุ่นรถในคำถาม ถ้าคำตอบขึ้นกับว่าเป็นรถไฟฟ้าล้วนหรือไม่ ให้ถามกลับ ห้ามเดาจากความรู้ทั่วไป · ev_no_variant = ผู้ใช้มีรถไฟฟ้าแต่ถามแผน 2+ 3+ หรือ 4 ซึ่งไม่มีเงื่อนไขฉบับรถยนต์ไฟฟ้าในข้อมูล ให้บอกข้อนี้ และตอบจากเงื่อนไขของแผนที่ถามโดยระบุว่าเป็นเงื่อนไขทั่วไป',
+    'clause ที่มี heading คือส่วนหนึ่งของข้อที่ยาว heading บอกว่าข้อความนั้นอยู่ใต้ข้อไหน ใช้ประกอบการตีความ (เช่น อยู่ใต้ข้อยกเว้น แปลว่าเป็นกรณีที่ไม่คุ้มครอง)',
+    'graph_facts.other_details คือเงื่อนไขอื่นของช่องเดียวกันที่ไม่เกี่ยวกับคำถามโดยตรง ระบบจึงส่งแค่ชื่อ ห้ามสรุปว่าไม่มีเงื่อนไขอื่น และห้ามอ้างอิงเรื่องเหล่านั้นเป็นข้อเท็จจริง ถ้าผู้ใช้ถามถึง ให้ชวนถามเจาะเรื่องนั้น',
+    'evidence_paths คือเส้นทางในกราฟจากแผนไปถึงข้อในเล่ม ใช้เรียงเหตุผลของคำตอบตามเส้นทางนี้ และอ้าง clause_id ปลายทางของเส้นทางที่ใช้',
+    'plan_diff คือความต่างของสองแผนที่ผู้ใช้เทียบ (เงื่อนไขที่มีแค่แผนเดียว และเงื่อนไขเดียวกันที่ถ้อยคำต่างกัน) identical คือเรื่องที่เหมือนกันทุกอย่าง ตอบความต่างจาก plan_diff ก่อน',
+    'definitions_used คือคำนิยามในเล่มที่ข้อที่ส่งมาใช้ ถ้าคำตอบขึ้นกับความหมายของคำนั้น ให้อธิบายตามคำนิยามและอ้าง clause_id ของคำนิยาม',
+    'rule_eval คือผลที่ระบบประเมินเงื่อนไขจากข้อเท็จจริงที่ผู้ใช้บอก (facts_stated) ด้วยกฎที่เขียนจากเล่ม ให้ยึดผลนี้และใช้ reasoning เป็นเหตุผล outcome: covered = คุ้มครอง · covered_with_conditions = คุ้มครองแต่มีส่วนแรก วงเงิน หรือบริษัทจ่ายแล้วไล่เบี้ยคืน · excluded = เข้าข้อยกเว้น ไม่จ่าย · not_covered = แผนนี้ไม่คุ้มครองเรื่องนี้ · depends = ยังสรุปไม่ได้ ถ้า outcome เป็น depends หรือ missing_facts มีค่า ให้ตอบแบบมีเงื่อนไขสั้น ๆ (ถ้า… จะ… ถ้าไม่… จะ…) แล้วถามกลับด้วยคำถามใน missing_facts ไม่เกิน 2 ข้อ ห้ามเดาข้อเท็จจริงนั้นเอง',
+    'scenario ที่มี matched_by = text_similarity คือเหตุการณ์ที่ระบบเดาจากความคล้ายของข้อความ ไม่ใช่คำที่ผู้ใช้พูดตรง ๆ ถ้าไม่ตรงกับที่ผู้ใช้เล่า ให้ข้ามไป',
     'omitted คือคู่ แผน / เรื่อง ที่ระบบตัดออกเพราะคำถามกว้างเกินไป ไม่ได้แปลว่าไม่มีข้อมูล ถ้ามี omitted ห้ามตอบว่าไม่มีข้อมูล ให้บอกว่าคำถามนี้เทียบเรื่องเหล่านั้นไม่ได้ในครั้งเดียว และชวนให้ถามแยก',
     'ถ้าผู้ใช้ขอเทียบหลายแผนหลายเรื่อง ให้ตอบเป็นหัวข้อตามเรื่อง ใต้แต่ละหัวข้อบอกสถานะของทุกแผนที่ถาม แผนละประโยคสั้น ๆ',
     'ตอบภาษาไทย ถ้าถามเรื่องเดียว ให้ตอบสิ่งที่ถามในประโยคแรก ตามด้วยเหตุผลสั้น ๆ รวมไม่เกิน 3 ประโยค ไม่อธิบายนิยามหรือความคุ้มครองเรื่องอื่นที่ไม่ได้ถาม ถ้าผู้ใช้ถามหรือเล่าหลายประเด็น ให้ตอบครบทุกประเด็น ประเด็นละ 1-2 ประโยค ขึ้นต้นแต่ละประเด็นด้วยหัวข้อสั้น ๆ ใช้ภาษาที่คนไม่รู้เรื่องประกันเข้าใจ ห้ามอ้างข้อย่อยอย่าง (ข) (ค) หรือศัพท์เทคนิคโดยไม่อธิบาย ไม่ต้องเขียนบรรทัดสถานะ ระบบแสดงสถานะจากกราฟให้เอง',
     'ถ้าข้อเท็จจริงที่ผู้ใช้เล่าตรงกับเงื่อนไขชัดเจน ให้ตอบตรง ๆ ไม่ต้องใช้คำว่า "น่าจะ" ใช้คำเลี่ยงเฉพาะเมื่อข้อมูลระบุว่าเป็นการตีความ ต้องยืนยัน หรือคำตอบขึ้นกับข้อเท็จจริงที่ผู้ใช้ยังไม่ได้บอก',
     'question_type บอกรูปแบบคำถาม ใช้จัดรูปคำตอบ (มีได้หลายแบบ ให้ตอบครบทุกแบบ): covered = บอกว่าคุ้มครองหรือไม่ในประโยคแรก · amount = ให้ตัวเลขในประโยคแรก ถ้าตัวเลขขึ้นกับตารางกรมธรรม์ซึ่งไม่อยู่ในข้อมูล ให้บอกตรง ๆ ห้ามเดา · compare = แยกหัวข้อตามเรื่อง ใต้หัวข้อบอกทุกแผนที่ถาม · procedure = ตอบเป็นขั้นตอนลำดับเลข เรียงตามเวลา จาก policy_terms และ deadlines เฉพาะขั้นที่เกี่ยวกับสิ่งที่ผู้ใช้ถาม · definition = ให้ความหมายตามเล่มก่อน แล้วอธิบายเป็นภาษาง่าย · deadline = บอกกำหนดเวลาเป็นตัวเลขก่อน · recovery = บอกว่าใครเรียกเงินจากใคร เมื่อไร · rights = บอกเป็นรายการว่าผู้ใช้มีสิทธิอะไรบ้าง · narrative = ผู้ใช้เล่าเหตุการณ์ที่เกิดกับตัวเอง · recommend = ผู้ใช้ขอให้เลือกแผน',
-    'out_of_scope คือส่วนของคำถามที่ไม่มีในข้อมูล (ประกันประเภทอื่น ราคาเบี้ย หรือให้เลือกบริษัท) ให้ตอบส่วนที่เป็นเงื่อนไขประกันรถยนต์ตามปกติ แล้วบอกสั้น ๆ หนึ่งประโยคว่าส่วนนั้นไม่มีในข้อมูลตาม out_of_scope.note ห้ามเดาตัวเลขเบี้ย ห้ามแนะนำหรือจัดอันดับบริษัท',
+    'out_of_scope คือส่วนของคำถามที่ไม่มีในข้อมูล (ประกันประเภทอื่น ราคาเบี้ย ให้เลือกบริษัท หรือเบอร์ติดต่อ) ให้ตอบส่วนที่เป็นเงื่อนไขประกันรถยนต์ตามปกติ แล้วบอกสั้น ๆ หนึ่งประโยคว่าส่วนนั้นไม่มีในข้อมูลตาม out_of_scope.note ห้ามเดาตัวเลขเบี้ย ห้ามแนะนำหรือจัดอันดับบริษัท ถ้า kind เป็น contact ให้บอกเฉพาะช่องทางที่อยู่ใน note ห้ามเพิ่มเบอร์ แอป หรือช่องทางอื่นจากความรู้ทั่วไป',
     'เฉพาะเมื่อผู้ใช้เล่าเหตุการณ์ที่เกิดขึ้นจริงกับตัวเอง (question_type มี narrative หรือเล่าเองชัดเจน ไม่ใช่ถามว่าแผนคุ้มครองอะไร) ถ้าในข้อมูลมีสิทธิ์หรือเงื่อนไขที่เกี่ยวกับเหตุการณ์นั้นโดยตรง (เช่น ไม่ไล่เบี้ยคนที่ยืมรถไปขับ ซากแบตเตอรี่ ค่าขนย้ายรถ) ให้บอกเพิ่มไม่เกิน 2 ข้อแม้ผู้ใช้ไม่ได้ถาม',
     'ทุกข้อเท็จจริงต้องอ้างอิงด้วยรูปแบบ [[clause_id]] โดยใช้เฉพาะ clause_id ที่อยู่ในข้อมูล อ้าง clause_id เดียวกันไม่เกินครั้งเดียวต่อหัวข้อ (ถ้าไม่มีหัวข้อ ไม่เกินครั้งเดียวทั้งคำตอบ) และทุกหัวข้อต้องมีการอ้างอิงของตัวเองอย่างน้อยหนึ่งครั้ง',
     'ถ้าข้อมูลไม่พอ (เช่นไม่รู้ว่าถามถึงแผนไหนหรือเรื่องไหน) ให้บอกตรง ๆ และถามกลับสั้น ๆ',
@@ -2049,7 +1965,7 @@
     let errEl = null, started = false;
     const ac = new AbortController(); busy = ac; setBusy(true);
     try {
-      const opts = { signal: ac.signal, cache: false, modelTier: 'default', onText: ({ text: t }) => {
+      const opts = { signal: ac.signal, cache: false, modelTier: 'default', model: curModel || undefined, onText: ({ text: t }) => {
         // the trace folds away as soon as the answer starts, like a finished thought
         if (!started && t && !/^Thinking/i.test(t)) { started = true; finishTrace(m); }
         renderAnswer(ans, t, true);
@@ -2074,7 +1990,7 @@
       }
       bindActs(m, again, pathQ ? () => { chatTrace = pathQ; traceSeq++; runQuestion(pathQ); } : null);
       finishTrace(m);
-      bindFb(m, saveTurn({ k: 'llm', q: text, a: res.text, allowed: [...walk.allowed], tl: m.trace.querySelector('.t-label').textContent,
+      bindFb(m, saveTurn({ k: 'llm', q: text, a: res.text, model: res.model || curModel || undefined, allowed: [...walk.allowed], tl: m.trace.querySelector('.t-label').textContent,
         facts: [...m.facts.querySelectorAll('.pill')].map(p => ({ t: p.dataset.k, s: ['C', 'K', 'N'].find(s => p.classList.contains(s)) })),
         trace: m.traceIn.innerHTML, path: pathQ }), res.text);
     } catch (e) {
@@ -2141,10 +2057,86 @@
     scrollDown();
   }
 
+  // ---------- the panel's width in split view: drag its left edge (or use the arrow keys on it), or fold it to a rail ----------
+  // Both are kept in uiPrefs. Phones and chat-only mode have no split, so the CSS ignores both there.
+  const mainEl = document.querySelector('main'), grip = $('asideGrip'), hideAsideBtn = $('hideAside'), showAsideBtn = $('showAside');
+  const ASIDE_MIN = 320, WORK_MIN = 480, ASIDE_STEP = 24;
+  const asideMax = () => Math.max(ASIDE_MIN, Math.min(Math.round(innerWidth * 0.6), innerWidth - WORK_MIN));
+  const asideW = () => Math.round(asideEl.getBoundingClientRect().width);
+  // the matrix and the graph get the width the panel gives up; the graph refits only once a drag ends
+  let relayoutRaf = 0;
+  function relayout(fit) {
+    cancelAnimationFrame(relayoutRaf);
+    relayoutRaf = requestAnimationFrame(() => { mxMore(); if (view === 'graph') { cy.resize(); if (fit) fitView(false); } });
+  }
+  function syncGrip() {
+    grip.setAttribute('aria-valuemin', ASIDE_MIN); grip.setAttribute('aria-valuemax', asideMax());
+    grip.setAttribute('aria-valuenow', asideW());
+  }
+  // null: back to the default width; otherwise clamped so the matrix keeps WORK_MIN
+  function setAsideW(w, save) {
+    if (w == null) mainEl.style.removeProperty('--aside-w');
+    else { w = Math.round(Math.min(asideMax(), Math.max(ASIDE_MIN, w))); mainEl.style.setProperty('--aside-w', w + 'px'); }
+    if (save) { if (w == null) delete uiPrefs.asideW; else uiPrefs.asideW = w; saveUi(); }
+    syncGrip(); relayout(save);
+  }
+  function setAsideOff(on, focus) {
+    if (on) { closeHist(false, true); closeModels(); }
+    document.body.classList.toggle('aside-off', on);
+    if (!on && uiPrefs.hist && !isMobile() && !isWide()) openHist(false, true);
+    uiPrefs.asideOff = on; saveUi();
+    hideAsideBtn.setAttribute('aria-expanded', String(!on)); showAsideBtn.setAttribute('aria-expanded', String(!on));
+    hideTip(); relayout(true);
+    if (focus) (on ? showAsideBtn : hideAsideBtn).focus({ preventScroll: true });
+  }
+  hideAsideBtn.addEventListener('click', () => setAsideOff(true, true));
+  showAsideBtn.addEventListener('click', () => setAsideOff(false, true));
+  $('railChat').addEventListener('click', () => { showTab('chat'); input.focus({ preventScroll: true }); });
+  $('railCtx').addEventListener('click', () => { showTab('ctx'); tabCtx.focus({ preventScroll: true }); });
+  // drag: the panel grows as the edge moves left; Escape puts the width back
+  let drag = null;
+  grip.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); grip.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, w: asideW(), saved: uiPrefs.asideW };
+    document.body.classList.add('aside-drag'); hideTip();
+  });
+  grip.addEventListener('pointermove', e => {
+    if (!drag || (!drag.moved && Math.abs(e.clientX - drag.x) < 3)) return;
+    drag.moved = true; setAsideW(drag.w + drag.x - e.clientX, false);
+  });
+  const endDrag = cancel => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    document.body.classList.remove('aside-drag');
+    if (cancel) setAsideW(d.saved == null ? null : d.saved, false);
+    else if (d.moved) setAsideW(asideW(), true);
+  };
+  grip.addEventListener('pointerup', () => endDrag(false));
+  grip.addEventListener('pointercancel', () => endDrag(true));
+  grip.addEventListener('dblclick', () => setAsideW(null, true));
+  grip.addEventListener('keydown', e => {
+    const k = e.key;
+    if (k === 'Escape' && drag) { e.preventDefault(); endDrag(true); return; }
+    let w = null;
+    if (k === 'ArrowLeft') w = asideW() + ASIDE_STEP;
+    else if (k === 'ArrowRight') w = asideW() - ASIDE_STEP;
+    else if (k === 'Home') w = ASIDE_MIN;
+    else if (k === 'End') w = asideMax();
+    else if (k === 'Enter') { e.preventDefault(); setAsideOff(true, true); return; }
+    else return;
+    e.preventDefault(); setAsideW(w, true);
+  });
+  // a narrower window clamps the saved width without forgetting it
+  addEventListener('resize', () => { if (uiPrefs.asideW) setAsideW(uiPrefs.asideW, false); else syncGrip(); });
+  if (uiPrefs.asideW) setAsideW(uiPrefs.asideW, false); else syncGrip();
+  if (uiPrefs.asideOff) setAsideOff(true);
+
   (window.claude && window.claude.use ? window.claude.use('sample') : Promise.resolve(null)).then(s => {
     sample = s || null;
+    setupModels(sample && sample.models);
     document.body.classList.toggle('ai-off', !sample);
-    offNote.textContent = sample ? '' : 'ช่องพิมพ์ถาม AI ใช้ได้เมื่อเปิดหน้านี้ผ่าน npm start (http://localhost:5173) ปุ่มคำถามตัวอย่างใช้ได้เสมอ';
+    offNote.textContent = sample ? '' : 'ช่องพิมพ์ถาม AI ใช้ได้เมื่อเปิดหน้านี้ผ่าน npm start (http://localhost:5273) ปุ่มคำถามตัวอย่างใช้ได้เสมอ';
     setBusy(false);
     if (sample && sample.limits) sample.limits().then(l => { toolsOK = !!(l && l.tools); }).catch(() => {});
   }).catch(() => { offNote.textContent = 'เชื่อมต่อ AI ไม่สำเร็จ ปุ่มคำถามตัวอย่างยังใช้ได้'; });

@@ -1,4 +1,4 @@
-"""B19 (PLAN.md): decisions on the readings marked `interp` (the wording does not state them outright).
+"""B19: decisions on the readings marked `interp` (the wording does not state them outright).
 
 Every node or detail that carries `interp` must have a row here, or build_data.py stops: a new interpretation cannot
 reach the chat without someone deciding how it is answered.
@@ -7,7 +7,7 @@ reach the chat without someone deciding how it is answered.
               the chat answers it directly, without "ยืนยันกับบริษัทก่อน"
     keep      the answer depends on facts the data does not hold (the policy schedule, a police or court finding,
               the law on the day): the chat keeps saying what it depends on, whoever accepts the reading
-    confirmed the claims team confirmed it (set from the review page, research/b19 review artifact)
+    confirmed the claims team confirmed it (set from their review)
     rejected  the claims team rejected it: the node must be changed in graph.py / graph_ext.py before the next build
 
 Changing a row here and rebuilding is all it takes; the review page lists the same ids.
@@ -24,7 +24,6 @@ REVIEW: dict[str, tuple[str, str]] = {
     "flood_ev1": ("accepted", ""),
     "ncbx_t5": ("accepted", ""),
     "drug_tp_t4": ("accepted", ""),
-    "drug_tp_t4sg": ("accepted", ""),
     # ---- events (B2)
     "evt_hit_object": ("accepted", ""),
     "evt_rear_ended": ("accepted", ""),

@@ -3,7 +3,7 @@
 No I/O here so the rules can be unit tested. build_data.py does the reading and writing.
 
 Structure of the policy wordings
-  section   หมวดที่ N (2568) / หมวดเงื่อนไขทั่วไป (2563) / เอกสารแนบท้าย ... (endorsements)
+  section   หมวดที่ N (2568) / หมวดเงื่อนไขทั่วไป, หมวดการคุ้มครอง... (OIC forms) / เอกสารแนบท้าย ... (endorsements)
   clause    ข้อ N.            numbered from 1 inside each section
   sub       N.M               only when N is the current ข้อ and M is the next number
   item      การคุ้มครองข้อ N :  the numbered benefits inside ร.ย.01 / ร.ย.ฟ.01
@@ -26,13 +26,29 @@ THAI = re.compile(r"[฀-๿]")
 
 RE_SECTION_NUM = re.compile(r"^หมวดที่\s*(\d+)\s*(.*)$")
 RE_SECTION_GENERAL = re.compile(r"^หมวดเงื่อนไขทั่วไป\s*$")
+# OIC forms (46/2567) name their sections instead of numbering them
+RE_SECTION_NAMED = re.compile(r"^หมวดการคุ้มครอง\s*(\S.*)$")
+NAMED_SECTIONS = [("ผู้ประสบภัยจากรถ", "v"), ("ความรับผิดต่อทรัพย์สินบุคคลภายนอก", "pd"), ("ความรับผิดต่อบุคคลภายนอก", "tp"),
+                  ("รถยนต์สูญหาย", "lf"), ("ความเสียหายต่อรถยนต์", "od")]
+# OIC endorsements without a ร.ย. code
+NAMED_ENDORSEMENTS = [("ภัยน้ำท่วม", "flood"), ("ภัยธรรมชาติ", "nat"), ("ปลอดแอลกอฮอล์", "alc"), ("การสำรองจ่าย", "adv"),
+                      ("ความรับผิดตามกฎหมายจากอุบัติเหตุ", "haz")]
+# OIC forms: a bold "เอกสารแนบท้าย" row with the endorsement's name on the bold row below it
+RE_ENDORSE_BARE = re.compile(r"^เอกสารแนบท้าย\s*$")
 RE_ENDORSE = re.compile(r"^เอกสาร(?:แนบท้าย)?(?:\t|\s{2,}|\s*$)(.*)$")
-RE_ENDORSE_2563 = re.compile(r"^(?:เอกสารแนบท้าย(\S.*)|การชำระเบี้ยประกันภัยกรณีผู้เอาประกันภัยเป็นนิติบุคคล)$")
+RE_ENDORSE_2563 = re.compile(r"^(?:เอกสารแนบท้าย(?!นี้)(\S.*)|การชำระเบี้ยประกันภัยกรณีผู้เอาประกันภัยเป็นนิติบุคคล)$")
 RE_CODE = re.compile(r"\(\s*(ร\.ย\.[^)]*?)\s*\)")
 RE_TOP = re.compile(r"^ข้อ\s*(\d+)\s*\.?(?=[\s\t]|$)(.*)$")
 RE_SUB = re.compile(r"^(\d+)\.(\d+)(?![.\d])\s*(.*)$")
 RE_ITEM = re.compile(r"^การคุ้มครองข้อ\s*(\d+)\s*:\s*(.*)$")
 RE_STOP = re.compile(r"^(ศูนย์ฯ\s*สาขา|สำนักงานใหญ่\s*$)")
+# OIC endorsement forms (46/2567 ร.ย.04-31): the name and code sit in the form's header table,
+# "รหัสบริษัท <name> ร.ย.04", above blank fields (เอกสารแนบท้ายเลขที่ ……, ผู้เอาประกันภัย ชื่อ ……)
+RE_FORM_HEAD = re.compile(r"^รหัสบริษัท\s+(?:(.+?)\s+)?(ร\.ย\.\s?(?:[ภฟ]\.)?\s?\d+)\s*$")
+# a form whose header prints only the code; the name comes from the endorsement list in the 46/2567 tariff
+FORM_NAMES = {"ร.ย.08": "การเพิ่มความคุ้มครอง"}
+# blank fields and signature rows of a form: nothing but leaders, or the signers' titles
+RE_FORM_BLANK = re.compile(r"^[\s.…]*$|^(?:กรรมการ|ผู้รับมอบอำนาจ|[\s	])+$")
 # a new visual line inside a clause. List markers only count when the line sits right of the
 # clause's base x: a wrapped "(ข) และ (ค)" at the left margin is a continuation, not an item.
 RE_ENUM = re.compile(r"^(\(\d+\)|\d+(\.\d+)+\.?(\s|$)|[ก-ฮ]\.\s|\([ก-ฮ]\)|ขั้นที่\s*\d)")
@@ -118,8 +134,20 @@ def header_start(l: Line) -> bool:
     if is_header_font(l):
         return bool(RE_SECTION_NUM.match(t) or RE_ENDORSE.match(t))
     if l.bold:
-        return bool(RE_SECTION_NUM.match(t) or RE_SECTION_GENERAL.match(t) or RE_ENDORSE_2563.match(t))
+        return bool(RE_SECTION_NUM.match(t) or RE_SECTION_GENERAL.match(t) or RE_ENDORSE_2563.match(t)
+                    or RE_SECTION_NAMED.match(t) or RE_ENDORSE_BARE.match(t))
     return False
+
+
+def header_continues(header: list[Line], nxt: Line) -> bool:
+    """Is `nxt` another row of the heading that `header` started?"""
+    if is_header_font(header[0]):
+        return is_header_font(nxt) and not header_start(nxt)
+    # OIC forms: the name of the endorsement is the bold row (rarely two) under a bare "เอกสารแนบท้าย"
+    # (the name may itself be a 2563-style title such as การชำระเบี้ยประกันภัยกรณีผู้เอาประกันภัยเป็นนิติบุคคล)
+    t = nxt.text.strip()
+    return (RE_ENDORSE_BARE.match(header[0].text.strip()) is not None and len(header) < 3 and nxt.bold
+            and not nxt.table and not RE_TOP.match(t) and not t.startswith(("หมวด", "เอกสารแนบท้าย")))
 
 
 # ---------- ids and labels ----------
@@ -152,6 +180,15 @@ def make_section(header: list[Line], used: set) -> Section:
         return Section("s" + n, "หมวดที่ " + n, f"หมวดที่ {n} : {title}", "section", header)
     if RE_SECTION_GENERAL.match(texts[0]):
         return Section("g", "", "หมวดเงื่อนไขทั่วไป", "section", header)
+    m = RE_SECTION_NAMED.match(texts[0])
+    if m:
+        name = join_title([m.group(1), *texts[1:]])
+        key = next((k for word, k in NAMED_SECTIONS if name.replace(" ", "").startswith(word.replace(" ", ""))), "n")
+        base, n = key, 2
+        while key in used:
+            key, n = f"{base}{n}", n + 1
+        title = "หมวดการคุ้มครอง" + name
+        return Section(key, title, title, "section", header)
     # endorsement. 2568: "เอกสารแนบท้าย\t<title>"; EV: "เอกสาร\t<title>" then "แนบท้าย\t(<code>)";
     # 2563: "เอกสารแนบท้าย<title>" on one bold row
     if texts[0].startswith("เอกสารแนบท้าย"):
@@ -170,7 +207,10 @@ def make_section(header: list[Line], used: set) -> Section:
     elif "นิติบุคคล" in body:
         key, label, title = "jur", "เอกสารแนบท้าย การชำระเบี้ย (นิติบุคคล)", "เอกสารแนบท้าย : " + body
     else:
-        key, label, title = "e", "เอกสารแนบท้าย", "เอกสารแนบท้าย : " + body
+        short = re.sub(r"^(?:ว่าด้วย|กรมธรรม์ประกันภัยรถยนต์)\s*", "", body).strip()
+        key = next((k for word, k in NAMED_ENDORSEMENTS if word in body), "e")
+        label = "เอกสารแนบท้าย" + (short if key != "e" else "")
+        title = "เอกสารแนบท้าย : " + body
     base, n = key, 2
     while key in used:
         key, n = f"{base}{n}", n + 1
@@ -217,16 +257,36 @@ def parse(doc: dict, implicit_title: str = "") -> tuple[list[Section], list[Clau
         cur = Clause(key, ref_of(sec, t, s, item), sec.title)
         clauses.append(cur)
 
+    form_head = False        # inside the header table of an endorsement form
     while i < len(lines):
         l = lines[i]
         t = l.text.strip()
         if not t:
             i += 1
             continue
+        fm = RE_FORM_HEAD.match(re.sub(r"\s*\|\s*", " ", t)) if l.table else None
+        if fm:
+            code = re.sub(r"\s", "", fm.group(2))
+            key, n = code_key(code), 2
+            base = key
+            while key in used:
+                key, n = f"{base}{n}", n + 1
+            name = join_title([fm.group(1) or FORM_NAMES.get(code, "")])
+            open_section(Section(key, code, f"เอกสารแนบท้าย : {name} ({code})", "endorsement", [l]))
+            form_head = True
+            i += 1
+            continue
+        if l.table and form_head:
+            i += 1
+            continue
+        form_head = False
+        if sec is not None and sec.kind == "endorsement" and sec.head and sec.head[0].table and RE_FORM_BLANK.match(t):
+            i += 1
+            continue
         if not l.table and header_start(l):
             header = [l]
             j = i + 1
-            while j < len(lines) and is_header_font(lines[j]) and not header_start(lines[j]):
+            while j < len(lines) and header_continues(header, lines[j]):
                 header.append(lines[j])
                 j += 1
             open_section(make_section(header, used))
@@ -431,10 +491,32 @@ def plan_parts(text: str, bounds: list[int], max_chars: int = MAX_CHARS) -> list
     return parts
 
 
+HEAD_CUT = 60          # characters kept of a clause's first row when it serves as the clause's heading
+
+
+def head_of(c: Clause) -> str:
+    """A clause's own heading: its first row ("ข้อ 8. การยกเว้นทั่วไป ...", "8.6 การขับขี่โดยบุคคลซึ่ง..."),
+    cut at a space near HEAD_CUT. Section intros (key ..._0) have none: their first row is running text."""
+    if c.key.endswith("_0"):
+        return ""
+    row = next((clean(l.text) for l in c.lines if l.text.strip()), "")
+    if len(row) <= HEAD_CUT:
+        return row
+    cut = row.rfind(" ", 0, HEAD_CUT)
+    return row[:cut if cut > 20 else HEAD_CUT]
+
+
 def chunks(clauses: list[Clause], prefix: str, doc_key: str, max_chars: int = MAX_CHARS) -> dict:
-    """Clauses -> the DATA.clauses shape used by the app."""
+    """Clauses -> the DATA.clauses shape used by the app.
+
+    `head` (A1) is the heading chain of the clause, outermost first: the parent
+    clause's heading for a sub-clause (8.6 -> "ข้อ 8. การยกเว้นทั่วไป ...") and the clause's own heading.
+    Every part of a split clause carries it, so part 3 of a long clause still says what it is part of."""
+    heads = {c.key: head_of(c) for c in clauses}
     out = {}
     for c in clauses:
+        parent = c.key.rsplit("_", 1)[0] if c.key.count("_") == 2 else None
+        head = [h for h in (heads.get(parent, ""), heads[c.key]) if h]
         body = prepare(c.lines)
         breaks = line_breaks(body)
         text, starts = render_map(body, breaks)
@@ -452,5 +534,6 @@ def chunks(clauses: list[Clause], prefix: str, doc_key: str, max_chars: int = MA
                 "text": text[a:b].strip(),
                 "hl": [], "plain": None, "ex": None,
                 "sec": c.sec,
+                "head": head,
             }
     return out

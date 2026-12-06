@@ -1,17 +1,18 @@
-// E1 (PLAN.md): runs the page's own router (public/js/route.js) and BM25 (sliced out of public/js/app.js,
-// as check_bm25.mjs does) on ingest/eval/questions.json and reports what passes.
+// E1: runs the page's own router (public/js/route.js) and retrieval (public/js/context.js, which uses
+// public/js/search.js and public/js/rules.js) on ingest/eval/questions.json and reports what passes.
 //   node ingest/eval_route.mjs               table + summary, writes ingest/out/eval.md
 //   node ingest/eval_route.mjs --fail        list only the failing questions
 //   node ingest/eval_route.mjs --strict      exit 1 if a question without `target` fails (regression guard)
-// `clauses` passes when one of them is in what retrieve() sends: BM25 top 5 + clauses of matched events/factors and their details.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+//   node ingest/eval_route.mjs --ablate      also compare context size and gold-clause recall with each new retrieval step off
+// `clauses` passes when one of them is among the clauses build() sends to Claude (the same function the page runs).
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 const js = new URL('../public/js/', import.meta.url);
 const D = new Function(readFileSync(new URL('data.js', js), 'utf8') + ';return DATA')();
 const R = new Function(readFileSync(new URL('route.js', js), 'utf8') + ';return makeRouter')()(D);
-const app = readFileSync(new URL('app.js', js), 'utf8');
-const s = app.indexOf('const SEG'), e = app.indexOf('function markHits');
-if (s < 0 || e < 0) throw new Error('BM25 code not found in app.js');
-const bm25 = new Function('D', app.slice(s, e) + ';return bm25;')(D);
+const load = (f, name) => existsSync(new URL(f, js)) ? new Function(readFileSync(new URL(f, js), 'utf8') + ';return ' + name)() : null;
+const S = load('search.js', 'makeSearch')(D);
+const mkRules = load('rules.js', 'makeRules');
+const CX = load('context.js', 'makeContext')(D, { router: R, search: S, rules: mkRules ? mkRules(D) : null });
 const Q = JSON.parse(readFileSync(new URL('eval/questions.json', import.meta.url), 'utf8')).questions;
 
 const same = (hit, id) => hit === id || hit.startsWith(id + '_p');
@@ -22,14 +23,11 @@ if (bad.length) { console.error(bad.join('\n')); process.exit(2); }
 const args = process.argv.slice(2);
 const rows = Q.map(q => {
   const r = R.route(q.q), flags = r.flags || [];
-  // as retrieve() in app.js: named plans -> search only their documents
-  const pd = r.plans.map(id => D.plans.find(p => p.id === id)).filter(Boolean).map(p => p.doc);
-  const docs = pd.length ? [...new Set(pd)] : null;
-  const hits = bm25(q.q, { docs, top: 5 }).hits.map(h => h.k);
-  // what retrieve() also sends: clauses of matched events/factors and their related details (in the named plans' documents)
-  const inDocs = k => !docs || docs.includes(D.clauses[k].doc);
-  const nodes = [...(r.events || []).map(id => D.events.find(x => x.id === id)), ...(r.factors || []).map(id => D.factors.find(x => x.id === id))];
-  const sent = [...new Set([...hits, ...nodes.flatMap(n => [...n.clauses, ...n.details.flatMap(d => (D.details[d] || { clauses: [] }).clauses)]).filter(inDocs)])];
+  // what ask() in app.js does: a question wholly out of scope or off topic never reaches retrieval
+  const reaches = !r.offtopic && !(r.oos && !r.oos.partial);
+  const built = reaches ? CX.build(q.q) : null;
+  const sent = built ? built.allowed : [];
+  const hits = built ? built.ctx.text_hits.map(h => h.clause_id) : [];
   const fails = [];
   if (q.plans) { const a = [...r.plans].sort().join(','), b = [...q.plans].sort().join(','); if (a !== b) fails.push(`plans ได้ [${a}] ต้องการ [${b}]`); }
   (q.covs || []).forEach(c => { if (!r.covs.includes(c)) fails.push(`cov ${c} ไม่ถูกจับ (ได้ [${r.covs}])`); });
@@ -41,7 +39,7 @@ const rows = Q.map(q => {
   // offtopic: true only where the question says so; every other question must be recognised as being about insurance or cars
   if (!!r.offtopic !== !!q.offtopic) fails.push(q.offtopic ? 'ควรเป็นคำถามนอกเรื่อง (offtopic) แต่ไม่ใช่' : 'ถูกจับเป็นคำถามนอกเรื่อง (offtopic) กราฟจะไม่ทำงาน');
   if (q.clauses && !sent.some(h => q.clauses.some(id => same(h, id)))) fails.push(`ข้อที่ส่งให้ AI ไม่มี ${q.clauses.join('/')} (BM25 ได้ ${hits.join(', ') || '-'})`);
-  return { q, r, flags, hits, fails };
+  return { q, r, flags, hits, fails, size: built ? JSON.stringify(built.ctx).length : 0 };
 });
 
 const tags = [...new Set(Q.map(q => q.tag))];
@@ -60,5 +58,22 @@ writeFileSync(new URL('out/eval.md', import.meta.url), lines.join('\n') + '\n');
 const show = args.includes('--fail') ? rows.filter(x => x.fails.length) : rows;
 show.forEach(x => console.log(`${x.fails.length ? '✗' : '✓'} ${x.q.id.padEnd(7)} ${x.q.q}\n    plans [${x.r.plans}] covs [${x.r.covs}] topics [${x.r.topics}] flags [${x.flags}] qtype [${x.r.qtype || []}]${x.fails.length ? '\n    - ' + x.fails.join('\n    - ') : ''}`));
 console.log('\n' + sum.map(x => `${x.t.padEnd(13)} ${x.ok}/${x.n}`).join('\n'));
+const sized = rows.filter(x => x.size), avgSize = Math.round(sized.reduce((a, x) => a + x.size, 0) / (sized.length || 1));
+console.log(`ขนาด context เฉลี่ย ${avgSize.toLocaleString()} ตัวอักษร (${sized.length} คำถามที่ถึงขั้นค้น) · สูงสุด ${Math.max(0, ...sized.map(x => x.size)).toLocaleString()}`);
+if (args.includes('--ablate')) {
+  // each new retrieval step on its own: context size and how many labelled gold clauses are still sent
+  const withGold = Q.filter(q => q.clauses);
+  // clauses whose text is in the context (not only their id, which makes them citable)
+  const withText = o => { const out = new Set(); JSON.stringify(o, (k, v) => { if (v && typeof v === 'object' && v.clause_id && v.text) out.add(v.clause_id); return v; }); return out; };
+  const run = opt => { let size = 0, n = 0, gold = 0, goldText = 0; Q.forEach(q => { const r = R.route(q.q); if (r.offtopic || (r.oos && !r.oos.partial)) return;
+    const b = CX.build(q.q, null, opt); size += JSON.stringify(b.ctx).length; n++;
+    if (q.clauses && b.allowed.some(h => q.clauses.some(id => same(h, id)))) gold++;
+    if (q.clauses && [...withText(b.ctx)].some(h => q.clauses.some(id => same(h, id)))) goldText++; }); return { avg: Math.round(size / n), gold, goldText }; };
+  const base = { prune: false, paths: false, definitions: false, suggest: false, diff: false, rules: false };
+  [['ก่อนปรับ (ทุกขั้นใหม่ปิด)', base], ['D1 ตัดกราฟย่อย', { ...base, prune: true }], ['D2 evidence path', { ...base, paths: true }],
+    ['C4 คำนิยามที่ใช้', { ...base, definitions: true }], ['B1 node search', { ...base, suggest: true }], ['C3 diff แผน', { ...base, diff: true }],
+    ['C1/C2 rules', { ...base, rules: true }], ['ทั้งหมด (ค่าที่ใช้จริง)', {}]]
+    .forEach(([label, opt]) => { const x = run(opt); console.log(`  ${label.padEnd(26)} context เฉลี่ย ${String(x.avg).padStart(6)} ตัวอักษร · gold clause อ้างได้ ${x.gold}/${withGold.length} · ส่งพร้อมข้อความ ${x.goldText}/${withGold.length}`); });
+}
 console.log(`\nรวม ${okAll}/${rows.length} (${pct(okAll, rows.length)}) · ไม่ผ่านโดยไม่มี target (regression): ${regress.length} · รายงาน ingest/out/eval.md`);
 if (args.includes('--strict') && regress.length) process.exit(1);

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from structure import Clause, Line, code_key, chunks, join_lines, line_breaks, merge_definitions, parse, plan_parts, render  # noqa: E402
+from structure import Clause, Line, code_key, chunks, head_of, join_lines, line_breaks, merge_definitions, parse, plan_parts, render  # noqa: E402
 
 HEAD = dict(font="DBSathornX", size=14.0)
 HEAD2 = dict(font="DBSathornX-Medium", size=14.0)
@@ -178,6 +178,24 @@ class Chunks(unittest.TestCase):
         self.assertTrue(all(k.startswith("t1_s4_1_p") for k in keys))
         self.assertEqual(out[keys[0]]["ref"], f"หมวดที่ 4 ข้อ 1 (ส่วนที่ 1/{len(keys)})")
         self.assertEqual(out[keys[0]]["sec"], "หมวดที่ 4 : หมวดการคุ้มครอง")
+
+    def test_every_part_carries_the_heading_chain(self):
+        # A1: part 2+ of a long sub-clause still says which clause and sub-clause it belongs to
+        d = doc([("หมวดที่ 2\tหมวดการคุ้มครองความรับผิด", 36.9, HEAD), ("ข้อ 1.\tการยกเว้นทั่วไป", 22.7, {"bold": True}),
+                 ("การประกันภัยตามหมวดนี้ ไม่คุ้มครองความรับผิดอันเกิดจาก", 22.7), ("1.1\tการใช้รถยนต์นอกอาณาเขต", 45.4)]
+                + [("ค" * 60, 45.4 if i % 4 == 0 else 22.7) for i in range(30)])
+        _, clauses, _ = parse(d)
+        out = chunks(clauses, "t1", "T1", max_chars=700)
+        parts = [v for k, v in out.items() if k.startswith("t1_s2_1_1_p")]
+        self.assertGreater(len(parts), 1)
+        for v in parts:
+            self.assertEqual(v["head"], ["ข้อ 1. การยกเว้นทั่วไป", "1.1 การใช้รถยนต์นอกอาณาเขต"])
+        self.assertEqual(out["t1_s2_1"]["head"], ["ข้อ 1. การยกเว้นทั่วไป"])
+
+    def test_long_first_row_is_cut_at_a_space(self):
+        c = Clause("s1_4", "หมวดที่ 1 ข้อ 4", "หมวดที่ 1", [Line("ข้อ 4. การจัดการเรียกร้องเมื่อเกิดความเสียหาย เมื่อมีความเสียหาย หรือความรับผิดตามกรมธรรม์", 1, 22.7)])
+        self.assertEqual(head_of(c), "ข้อ 4. การจัดการเรียกร้องเมื่อเกิดความเสียหาย")
+        self.assertEqual(head_of(Clause("s1_0", "หมวดที่ 1", "หมวดที่ 1", [Line("ภายใต้การคุ้มครอง", 1, 22.7)])), "")
 
 
 if __name__ == "__main__":

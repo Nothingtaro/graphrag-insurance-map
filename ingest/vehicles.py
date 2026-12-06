@@ -670,7 +670,7 @@ MODELS = [
      "powertrain": "HEV", "note": "", "source": "https://www.9carthai.com/toyota-price"},
     {"id": "toyota_chr", "brand": "toyota", "name": "Toyota C-HR", "alias": ["c-hr", "toyota chr", "ซีเอชอาร์"],
      "powertrain": "HEV", "note": "HEV/เบนซิน (รุ่นที่เคยขายในไทย) ไม่ใช่ BEV", "source": "", "unverified": True},
-    # A7 (PLAN.md): popular non-BEV models, so naming one does not make the app ask back because the brand also sells a BEV.
+    # A7: popular non-BEV models, so naming one does not make the app ask back because the brand also sells a BEV.
     # Hilux: the 9th generation (Travo, Nov 2025) is sold as diesel and as the battery-electric Travo-e, so "Travo" and
     # bare "Hilux" ask back; Revo / Champ / Vigo are diesel-only earlier generations.
     {"id": "toyota_hilux_travo_e", "brand": "toyota", "name": "Toyota Hilux Travo-e",

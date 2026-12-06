@@ -20,7 +20,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import graph  # noqa: E402
+import rules  # noqa: E402
 from structure import chunks, parse  # noqa: E402
+from structure_law import parse_law  # noqa: E402
 
 ROOT = HERE.parent
 PAGES = HERE / "out" / "pages"
@@ -28,10 +30,10 @@ OUT_JS = ROOT / "public" / "js" / "data.js"
 OUT_REPORT = HERE / "out" / "structure.md"
 
 
-# app.js truncates clause text sent to Claude at this length (CLAUSE_CHAR_LIMIT there); keep the two equal
+# public/js/context.js truncates clause text sent to Claude at this length (CLAUSE_CHAR_LIMIT there); keep the two equal
 CLAUSE_CHAR_LIMIT = 1000
 
-KINDS = ("cond", "ded", "excl", "exc", "why", "note", "ben")   # must match KIND in public/js/app.js
+KINDS = ("cond", "ded", "excl", "exc", "why", "note", "ben")   # must match makeContext.LABELS.KIND in public/js/context.js
 
 
 class BuildError(Exception):
@@ -49,7 +51,8 @@ def load_corpus(sources: dict) -> tuple[dict, dict, list]:
         if not path.exists():
             raise BuildError(f"ไม่พบ {path.relative_to(ROOT)} ให้รัน python -I ingest/extract.py ก่อน")
         page_doc = json.loads(path.read_text(encoding="utf-8"))
-        sections, parsed, rejected = parse(page_doc, meta["title"])
+        # laws, ministerial regulations, registrar orders and OIC guides: มาตรา / ข้อ / N. numbering (structure_law.py)
+        sections, parsed, rejected = (parse_law if meta.get("layout") == "law" else parse)(page_doc, meta["title"])
         part = chunks(parsed, meta["prefix"], meta["key"])
         clash = set(part) & set(clauses)
         if clash:
@@ -58,8 +61,10 @@ def load_corpus(sources: dict) -> tuple[dict, dict, list]:
         docs[meta["key"]] = {
             "title": meta["title"], "file": meta["file"], "pages": page_doc["pages_count"],
             "effective": page_doc.get("effective") or "", "edition": page_doc.get("edition") or "",
-            "product": meta["product"],
+            "product": meta["product"], "issuer": meta.get("issuer", ""), "short": meta.get("short", ""),
         }
+        if "with" in meta:  # corpus-only document: the documents whose questions also search it (context.js)
+            docs[meta["key"]]["with"] = meta["with"]
         report.append({"meta": meta, "sections": sections, "clauses": parsed, "chunks": part, "rejected": rejected})
     return docs, clauses, report
 
@@ -247,6 +252,34 @@ def build_nodes(clauses: dict, g: dict) -> dict:
     return out
 
 
+# C4: a defined term found in more of its scope's clauses than this explains no clause in particular (บริษัท, รถยนต์ ...)
+DEF_UBIQUITY = 0.30
+
+
+def link_definitions(clauses: dict, defs: list) -> dict:
+    """C4: clause -> the definitions whose defined term it uses -> clauses[k]["defs"].
+
+    A definition applies to every clause of its documents, except one whose term names a section or endorsement as
+    its scope ("ไฟไหม้ (หมวด 4)", "อุบัติเหตุ (ร.ย.01)"): that one applies within the section it is written in.
+    The term is matched without its parenthetical note, plus any `match` phrases from graph_ext.py.
+    Returns {definition id: number of clauses linked} (0 = too common or never used)."""
+    counts = {}
+    for d in defs:
+        phrases = [squash(re.sub(r"\(.*?\)", "", d["term"]))] + [squash(m) for m in d.pop("match", [])]
+        own = set(d["clauses"])
+        general = not re.search(r"\((หมวด|ร\.ย)", d["term"])
+        scope = {(clauses[k]["doc"], None if general else clauses[k]["sec"]) for k in own}
+        pool = [k for k, c in clauses.items() if k not in own
+                and ((c["doc"], None) in scope or (c["doc"], c["sec"]) in scope)]
+        hits = [k for k in pool if any(p and p in squash(clauses[k]["text"]) for p in phrases)]
+        if pool and len(hits) / len(pool) > DEF_UBIQUITY:
+            hits = []
+        for k in hits:
+            clauses[k].setdefault("defs", []).append(d["id"])
+        counts[d["id"]] = len(hits)
+    return counts
+
+
 INTERP_SUFFIX = " (ตีความ ต้องยืนยันกับฝ่ายสินไหม)"
 
 
@@ -297,7 +330,7 @@ def build_oos(g: dict, ext: dict) -> list:
             errs.append(f"{where}: ชนิด {o.get('kind')!r} ใช้ไม่ได้ (ใช้ได้: {', '.join(graph.graph_ext.OOS_KINDS)})")
         if not (o.get("reply") or "").strip():
             errs.append(f"{where}: ไม่มีคำตอบมาตรฐาน")
-        errs += [f"{where}: ไม่มีเรื่อง {t}" for t in o.get("unless_topics", []) if t not in topic_ids]
+        errs += [f"{where}: ไม่มีเรื่อง {t}" for t in o.get("unless_topics", []) + o.get("ignore_topics", []) if t not in topic_ids]
         syn = []
         for s in o.get("syn", []):
             k = squash(s.lower())
@@ -311,8 +344,14 @@ def build_oos(g: dict, ext: dict) -> list:
                 syn.append(k)
         if not syn:
             errs.append(f"{where}: ไม่มีคำพ้อง")
-        out.append({"id": o["id"], "kind": o["kind"], "name": o["name"], "syn": syn, "reply": o["reply"],
-                    "unless_topics": o.get("unless_topics", [])})
+        row = {"id": o["id"], "kind": o["kind"], "name": o["name"], "syn": syn, "reply": o["reply"],
+               "unless_topics": o.get("unless_topics", [])}
+        row.update({k: o[k] for k in ("ignore_topics", "note") if o.get(k)})
+        out.append(row)
+    # every contact channel must say where it was checked
+    for c in getattr(graph.graph_ext, "CONTACTS", []):
+        if not c.get("lines") or not c.get("sources"):
+            errs.append(f"contact {c.get('id')}: ต้องมีทั้งช่องทาง (lines) และแหล่งที่ตรวจ (sources)")
     if errs:
         raise BuildError("\n".join(errs))
     return out
@@ -404,6 +443,7 @@ def main() -> None:
         ext = build_nodes(clauses, g)
         oos = build_oos(g, ext)
         interp_counts = apply_interp_review(g, ext)
+        def_links = link_definitions(clauses, ext["definitions"])
     except BuildError as e:
         print("build ไม่ผ่าน:\n" + str(e), file=sys.stderr)
         sys.exit(1)
@@ -414,9 +454,15 @@ def main() -> None:
         "meta": {
             "built": date.today().isoformat(),
             "editions": editions,
-            "summary": "เงื่อนไขกรมธรรม์ประกันภัยรถยนต์ของวิริยะประกันภัย ประเภท 1, 2, 3, 5 และรถยนต์ไฟฟ้าประเภท 1–3 ฉบับมีผลบังคับใช้ "
-                       "1 มกราคม 2568 กับประเภท 4, ประเภท 4 ป้องกันภัย และ พ.ร.บ. ฉบับ 1 เมษายน 2563",
-            "corpus_only": graph.CORPUS_ONLY,
+            "summary": "เงื่อนไขกรมธรรม์ประกันภัยรถยนต์ประเภท 1, 2, 3, 5 และรถยนต์ไฟฟ้าประเภท 1–3 ฉบับมีผลบังคับใช้ 1 มกราคม 2568 "
+                       "(สำเนาที่วิริยะประกันภัยเผยแพร่) กับแบบมาตรฐาน คปภ. ตามคำสั่งนายทะเบียนที่ 46/2567 ได้แก่ ประเภท 4, "
+                       "ประเภท 4 รวม พ.ร.บ., พ.ร.บ. และเอกสารแนบท้าย ร.ย.04–31 (ใช้กับรถทุกคันตั้งแต่ 1 มกราคม 2569) "
+                       "รวมทั้งกฎหมายและหลักเกณฑ์ที่เกี่ยวข้อง ได้แก่ พ.ร.บ.คุ้มครองผู้ประสบภัยจากรถ กฎกระทรวงค่าเสียหายเบื้องต้น "
+                       "กฎกระทรวงการทดสอบแอลกอฮอล์ คำสั่งนายทะเบียนที่ 51/2568 และ 17/2569 พิกัดอัตราเบี้ยประกันภัยรถยนต์ 46/2567 "
+                       "ประกาศ คปภ. เรื่องระยะเวลาชดใช้ค่าสินไหมทดแทน 2566 การระงับข้อพิพาทโดยอนุญาโตตุลาการของ คปภ. "
+                       "และ ป.พ.พ. ลักษณะประกันภัย",
+            # documents no plan column uses: searchable and citable, scoped by each one's "with" (see context.js)
+            "corpus_only": [k for k in docs if k not in plan_docs],
         },
         "docs": docs, "plans": g["plans"], "coverages": g["coverages"], "clauses": clauses,
         "details": g["details"], "grants": g["grants"], "questions": g["questions"],
@@ -424,8 +470,17 @@ def main() -> None:
         **ext,
         "out_of_scope": oos,
     }
+    # C1: evaluable conditions (when/effect) on details, validated against the graph
+    try:
+        rules.apply(data)
+    except ValueError as e:
+        print("build ไม่ผ่าน (ingest/rules.py):\n" + str(e), file=sys.stderr)
+        sys.exit(1)
     print(f"node ระยะ B: {len(ext['events'])} เหตุการณ์ · {len(ext['factors'])} ปัจจัย · {len(ext['definitions'])} คำนิยาม · "
           f"{len(ext['deadlines'])} กำหนดเวลา/หน้าที่ · {len(ext['recovery'])} การไล่เบี้ย")
+    linked = {k: n for k, n in def_links.items() if n}
+    print(f"คำนิยามที่ข้ออื่นใช้ (C4): {sum(linked.values())} edge จาก {len(linked)}/{len(def_links)} คำนิยาม · ไม่มี edge: "
+          + ", ".join(k for k, n in def_links.items() if not n))
     print("การตีความ (B19): " + " · ".join(f"{k} {v}" for k, v in sorted(interp_counts.items())))
     if veh:
         data["vehicles"] = veh
@@ -437,7 +492,7 @@ def main() -> None:
                       key=lambda k: -len(clauses[k]["text"]))
     if too_long:
         print(f"เตือน: {len(too_long)} chunk ยาวเกิน {CLAUSE_CHAR_LIMIT} ตัวอักษร ท้ายข้อความจะถูกตัดก่อนส่งให้ Claude "
-              f"(เพิ่ม CLAUSE_CHAR_LIMIT ที่นี่และใน public/js/app.js หรือแยก chunk): "
+              f"(เพิ่ม CLAUSE_CHAR_LIMIT ที่นี่และใน public/js/context.js หรือแยก chunk): "
               + ", ".join(f"{k} ({len(clauses[k]['text'])})" for k in too_long[:10]))
     if args.check:
         return

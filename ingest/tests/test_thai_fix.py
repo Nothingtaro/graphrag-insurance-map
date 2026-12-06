@@ -74,6 +74,41 @@ class Fix2563(unittest.TestCase):
         self.assertEqual(clean_chars(glyphs([("ก", 4.5), (" ", 3.0), ("า", 4.5)])), "ก า")
 
 
+class FixOicOrders(unittest.TestCase):
+    """OIC orders: พ in TH SarabunPSK Bold comes out as a space that keeps the width of พ."""
+
+    @staticmethod
+    def bold(spec, font="BCDEEE+THSarabunPSK-Bold", size=16.0):
+        # spec: string; "_" marks a lost พ (0.482 em), " " a real space (0.226 em), Thai marks zero width
+        out, x = [], 0.0
+        for ch in spec:
+            w = 0.482 * size if ch == "_" else 0.226 * size if ch == " " else 0.0 if ch in MARKS else 0.45 * size
+            out.append({"c": " " if ch == "_" else ch, "origin": (x, 10.0), "bbox": (x, 0.0, x + w, 12.0), "font": font, "size": size})
+            x += w
+        return out
+
+    def test_lost_pho_restored(self):
+        self.assertEqual(clean_chars(self.bold("ทุ__ลภา_ ถาวร")), "ทุพพลภาพ ถาวร")
+        self.assertEqual(clean_chars(self.bold("นิยามศั_ท์")), "นิยามศัพท์")
+
+    def test_real_spaces_kept(self):
+        self.assertEqual(clean_chars(self.bold("ข้อ 1. ข้อตกลง")), "ข้อ 1. ข้อตกลง")
+
+    def test_only_bold_sarabun(self):
+        # the same wide space in a regular face or another font is left alone
+        self.assertEqual(clean_chars(self.bold("ก_ข", font="THSarabunPSK")), "ก ข")
+        self.assertEqual(clean_chars(self.bold("ก_ข", font="AngsanaNew-Bold")), "ก ข")
+        self.assertEqual(clean_chars(self.bold("ก_ข", font="BCDEEE+TH SarabunPSK,Bold")), "กพข")
+
+    def test_chars_without_font_are_untouched(self):
+        self.assertEqual(clean_chars(glyphs([("ก", 4.5), (" ", 7.7), ("ข", 4.5)])), "ก ข")
+
+    def test_counts(self):
+        st = Counter()
+        clean_chars(self.bold("ศั_ท์"), st)
+        self.assertEqual(st["pho_restored"], 1)
+
+
 class Normalise(unittest.TestCase):
     def test_decomposed_sara_am(self):
         self.assertEqual(normalise("น้ํา"), "น้ำ")

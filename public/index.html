@@ -31,7 +31,7 @@
         <div class="popover" id="infoPop" role="dialog" aria-label="ข้อมูลและแหล่งที่มา" hidden>
           <p class="pop-title">ข้อมูลในระบบ</p>
           <p class="scope" id="scope"></p>
-          <p class="gsrc">ข้อมูลจากเงื่อนไขกรมธรรม์ประกันภัยรถยนต์ของวิริยะประกันภัย ประเภท 1–5 และรถยนต์ไฟฟ้า ฉบับมีผล 1 มกราคม 2568 (ประเภท 4 ฉบับ 2563) ดึงจาก PDF อัตโนมัติ <b>ต้องตรวจทานก่อนใช้งานจริง</b></p>
+          <p class="gsrc">ข้อมูลจากเงื่อนไขกรมธรรม์ประกันภัยรถยนต์ประเภท 1, 2, 3, 2+, 3+ และรถยนต์ไฟฟ้า ฉบับมีผล 1 มกราคม 2568 (สำเนาของวิริยะประกันภัย) กับแบบมาตรฐาน คปภ. ตามคำสั่งนายทะเบียนที่ 46/2567 สำหรับประเภท 4 พ.ร.บ. และเอกสารแนบท้าย ดึงจาก PDF อัตโนมัติ <b>ต้องตรวจทานก่อนใช้งานจริง</b></p>
         </div>
       </div>
       <div class="pop-wrap">
@@ -75,7 +75,7 @@
             <li><b>ตอบพร้อมอ้างอิง</b><span>AI เรียบเรียงคำตอบ ทุกข้อเท็จจริงชี้กลับไปที่ข้อในกรมธรรม์</span></li>
           </ol>
         </section>
-        <p class="mx-src">ข้อมูลจากเงื่อนไขกรมธรรม์ประกันภัยรถยนต์ของวิริยะประกันภัย ประเภท 1–5 และรถยนต์ไฟฟ้า ฉบับมีผล 1 มกราคม 2568 (ประเภท 4 ฉบับ 2563) ดึงจาก PDF อัตโนมัติ <b>ต้องตรวจทานก่อนใช้งานจริง</b></p>
+        <p class="mx-src">ข้อมูลจากเงื่อนไขกรมธรรม์ประกันภัยรถยนต์ประเภท 1, 2, 3, 2+, 3+ และรถยนต์ไฟฟ้า ฉบับมีผล 1 มกราคม 2568 (สำเนาของวิริยะประกันภัย) กับแบบมาตรฐาน คปภ. ตามคำสั่งนายทะเบียนที่ 46/2567 สำหรับประเภท 4 พ.ร.บ. และเอกสารแนบท้าย ดึงจาก PDF อัตโนมัติ <b>ต้องตรวจทานก่อนใช้งานจริง</b></p>
       </div>
 
       <div class="view graph-wrap" id="viewGraph" role="tabpanel" aria-labelledby="tabGraph" hidden>
@@ -115,6 +115,12 @@
     </section>
 
     <aside id="aside">
+      <div class="aside-grip" id="asideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="aside" aria-label="ปรับความกว้างแผงแชท" data-tip="ลากเพื่อปรับความกว้าง ดับเบิลคลิกเพื่อคืนค่าเดิม" data-tip-side="left"></div>
+      <div class="aside-rail" id="asideRail">
+        <button type="button" class="icon-btn" id="showAside" aria-controls="aside" aria-expanded="false" aria-label="แสดงแผงแชท" data-tip="แสดงแผง" data-tip-side="left"><span data-i="panelright" data-s="18"></span></button>
+        <button type="button" class="icon-btn" id="railChat" aria-label="ถาม AI" data-tip="ถาม AI" data-tip-side="left"><span data-i="chat" data-s="18"></span></button>
+        <button type="button" class="icon-btn" id="railCtx" aria-label="รายละเอียด" data-tip="รายละเอียด" data-tip-side="left"><span data-i="details" data-s="18"></span></button>
+      </div>
       <div class="hist-scrim" id="histScrim" hidden></div>
       <nav class="hist" id="hist" aria-labelledby="histTitle">
         <div class="hist-head">
@@ -144,6 +150,7 @@
           <button type="button" class="icon-btn" id="historyBtn" aria-expanded="false" aria-controls="hist" aria-label="ประวัติแชท" data-tip="ประวัติแชท"><span data-i="history" data-s="18"></span></button>
           <button type="button" class="icon-btn" id="clearChat" aria-label="แชทใหม่" data-tip="แชทใหม่"><span data-i="newchat" data-s="18"></span></button>
           <button type="button" class="icon-btn" id="expandChat" aria-pressed="false" aria-label="ขยายแชทเต็มจอ" data-tip="ขยายแชทเต็มจอ"><span class="i-expand" data-i="expand" data-s="18"></span><span class="i-collapse" data-i="collapse" data-s="18"></span></button>
+          <button type="button" class="icon-btn" id="hideAside" aria-controls="aside" aria-expanded="true" aria-label="ซ่อนแผงแชท" data-tip="ซ่อนแผง"><span data-i="panelright" data-s="18"></span></button>
         </div>
       </div>
       <section class="chat" id="chatPane" role="tabpanel" aria-labelledby="tabChat">
@@ -163,11 +170,14 @@
           <form class="composer" id="composer">
             <label for="chatIn" class="sr">คำถาม</label>
             <textarea id="chatIn" rows="1" placeholder="ถามเรื่องความคุ้มครอง…" disabled></textarea>
+            <!-- model picker: shown only when the local server lists models (GET /api/health) -->
+            <button type="button" class="model-btn" id="modelBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="modelMenu" hidden><span class="mb-l" id="modelLbl"></span><span data-i="chevdown" data-s="14"></span></button>
             <button type="submit" id="sendBtn" class="send" aria-label="ส่ง" data-tip="ส่ง (Enter)" disabled>
               <span class="i-send" data-i="up" data-s="18"></span>
               <svg class="i-stop" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="2" width="10" height="10" rx="2" fill="currentColor"/></svg>
             </button>
           </form>
+          <div class="hmenu mmenu" id="modelMenu" role="menu" aria-label="เลือกโมเดล" hidden></div>
           <p class="disclaimer">AI อาจผิดพลาดได้ ตรวจสอบกับข้อในกรมธรรม์ที่อ้างอิงทุกครั้ง</p>
         </div>
       </section>
@@ -187,6 +197,9 @@
 <script src="vendor/cytoscape-3.35.0.min.js"></script>
 <script src="js/data.js"></script>
 <script src="js/route.js"></script>
+<script src="js/search.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/context.js"></script>
 <script src="js/claude-local.js"></script>
 <script src="js/app.js"></script>
 </body>

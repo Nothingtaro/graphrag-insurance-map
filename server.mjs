@@ -9,9 +9,23 @@ import Anthropic from '@anthropic-ai/sdk';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, 'public');
-const PORT = Number(process.env.PORT || 5173);
-const MODEL = process.env.GRAPHRAG_MODEL || 'claude-sonnet-5-5';
+// not 5173: that is Vite's default, and a Vite app on [::1]:5173 would answer http://localhost:5173 instead of this server
+const PORT = Number(process.env.PORT || 5273);
+const MODEL = process.env.GRAPHRAG_MODEL || 'claude-haiku-5-5';
 const EFFORT = process.env.GRAPHRAG_EFFORT || 'medium';
+// The models the chat's model picker offers, cheapest first. The browser may only choose from this list; anything else
+// gets MODEL. A GRAPHRAG_MODEL outside the list is added to it, so the default can always be picked again.
+const MODELS = [
+  { id: 'claude-haiku-5-5', label: 'Haiku 5.5', note: 'เร็วและประหยัดที่สุด' },
+  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', note: 'ตอบคำถามซับซ้อนได้ดีขึ้น' },
+  { id: 'claude-opus-5-5', label: 'Opus 5.5', note: 'เก่งที่สุด ช้าและแพงที่สุด' },
+];
+if (!MODELS.some(m => m.id === MODEL)) MODELS.push({ id: MODEL, label: MODEL, note: 'ตั้งใน GRAPHRAG_MODEL' });
+const pickModel = id => (MODELS.some(m => m.id === id) ? id : MODEL);
+// Server-side fallback re-runs a request that a safety classifier declines on another model. Claude Haiku 5.5 has none
+// (a declined request stays declined, and a list of fallback models is a 400), so only other models get the parameter.
+// A refusal reaches the browser as stop_reason "refusal" either way (claude-local.js).
+const hasFallback = model => !/haiku/i.test(model);
 
 // Resolves ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, or an `ant auth login` profile.
 const client = new Anthropic();
@@ -70,14 +84,14 @@ async function handleMessages(req, res) {
 
   // a caller may ask for less effort on a small job (the chat title); anything else keeps the server default
   const effort = ['low', 'medium', 'high'].includes(body.effort) ? body.effort : EFFORT;
+  // the model picked in the chat (one of MODELS); a caller that names none, like the chat title, gets the default
+  const model = pickModel(body.model);
   const params = {
-    model: MODEL,
+    model,
     max_tokens: 16000,
     output_config: { effort },
     messages: body.messages,
-    // Re-run the request on a fallback model if a safety classifier declines it.
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default'
+    ...(hasFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {})
   };
   if (Array.isArray(body.tools) && body.tools.length) {
     params.tools = body.tools.map(t => ({
@@ -113,6 +127,8 @@ function cleanFeedback(b) {
   if (!['llm', 'preset', 'oos'].includes(b.kind)) return null;
   return {
     ts: new Date().toISOString(), fb_id: b.fb_id, chat_id: str(b.chat_id, 40) || null, kind: b.kind, server_model: MODEL,
+    // the model that answered, as the API reported it (null for preset answers and chats from before the picker)
+    model: /^[a-z0-9.-]{1,60}$/.test(b.model || '') ? b.model : null,
     rating: b.rating ?? null,
     reasons: Array.isArray(b.reasons) ? [...new Set(b.reasons.filter(r => FB_REASONS.has(r)))] : [],
     comment: str(b.comment, 2000), question: str(b.question, 4000), answer: str(b.answer, 20000),
@@ -136,11 +152,11 @@ async function handleFeedback(req, res) {
   res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
 }
 
-http.createServer((req, res) => {
+function app(req, res) {
   if (req.url === '/api/feedback' && req.method === 'POST') {
     handleFeedback(req, res).catch(e => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); });
   } else if (req.url === '/api/health' && req.method === 'GET') {
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, model: MODEL }));
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, model: MODEL, models: MODELS }));
   } else if (req.url === '/api/messages' && req.method === 'POST') {
     handleMessages(req, res).catch(e => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); });
   } else if (req.method === 'GET') {
@@ -148,6 +164,14 @@ http.createServer((req, res) => {
   } else {
     res.writeHead(405).end();
   }
-}).listen(PORT, '127.0.0.1', () => {
+}
+
+// Loopback only, on both IPv4 and IPv6. A browser may try ::1 first for "localhost"; listening there too means
+// http://localhost:PORT reaches this server, not another program that holds [::1]:PORT.
+http.createServer(app).listen(PORT, '127.0.0.1', () => {
   console.log(`GraphRAG map: http://localhost:${PORT}  (model ${MODEL}, effort ${EFFORT})`);
 });
+http.createServer(app).on('error', e => {
+  // no IPv6 loopback (EADDRNOTAVAIL, EAFNOSUPPORT): localhost then resolves to 127.0.0.1 and works as it is
+  if (e.code === 'EADDRINUSE') console.warn(`[::1]:${PORT} is held by another program, so http://localhost:${PORT} may open that program. Use http://127.0.0.1:${PORT}.`);
+}).listen(PORT, '::1');

@@ -58,7 +58,7 @@ body.chat-wide .appbar{grid-template-columns:minmax(0,1fr) auto}
 body.chat-wide .appbar .views{display:none}
 
 /* main */
-main{display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,26vw,440px);min-height:0}
+main{display:grid;grid-template-columns:minmax(0,1fr) var(--aside-w,clamp(360px,26vw,440px));min-height:0}
 .work{display:flex;flex-direction:column;min-width:0;min-height:0}
 .views{display:inline-flex;padding:3px;gap:2px;background:var(--band);border-radius:var(--r)}
 .views [role=tab]{border:0;background:none;border-radius:8px;padding:6px 16px;font-size:14.5px;font-weight:600;color:var(--ink-2);cursor:pointer;transition:background .15s var(--ease),color .15s var(--ease)}
@@ -228,6 +228,20 @@ mark{background:#FBEFD9;color:inherit;border-radius:3px;padding:0 1px}
 #expandChat .i-collapse{display:none}
 body.chat-wide #expandChat .i-expand{display:none}
 body.chat-wide #expandChat .i-collapse{display:block}
+/* split view only: the panel's resize edge (--aside-w on main, set by app.js) and the rail it folds to */
+.aside-grip,.aside-rail,#hideAside{display:none}
+@media (min-width:900px){
+  body:not(.chat-wide) #hideAside{display:inline-flex}
+  body:not(.chat-wide):not(.aside-off) .aside-grip{display:block;position:absolute;top:0;bottom:0;left:-5px;width:10px;z-index:8;cursor:col-resize;touch-action:none}
+  .aside-grip::after{content:"";position:absolute;top:0;bottom:0;left:4px;width:2px;border-radius:1px;background:transparent;transition:background .15s var(--ease)}
+  .aside-grip:hover::after{background:#B4BDC9}
+  .aside-grip:focus-visible{outline:none}
+  .aside-grip:focus-visible::after,body.aside-drag .aside-grip::after{background:var(--ink-2)}
+  body.aside-drag{cursor:col-resize;user-select:none;-webkit-user-select:none}
+  body.aside-off:not(.chat-wide) main{grid-template-columns:minmax(0,1fr) 52px}
+  body.aside-off:not(.chat-wide) aside>:not(.aside-rail):not(.tip){display:none}
+  body.aside-off:not(.chat-wide) .aside-rail{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0}
+}
 #ctxPane{overflow-y:auto;flex:1;min-height:0}
 #ctxPane[hidden],.chat[hidden]{display:none}
 
@@ -381,6 +395,21 @@ body.ai-off .u-edit{display:none}
 .send:disabled{background:#C9D0D9;cursor:default}
 .send .i-stop,.send.stop .i-send{display:none}
 .send.stop .i-stop{display:block}
+/* model picker in the composer, beside the send button; its menu opens above it */
+.model-btn{flex-shrink:0;display:flex;align-items:center;gap:3px;height:36px;max-width:40%;padding:0 8px 0 10px;border:0;border-radius:18px;background:none;color:var(--ink-2);font:inherit;font-size:13px;white-space:nowrap;cursor:pointer;transition:background .15s var(--ease),color .15s var(--ease)}
+.model-btn[hidden]{display:none}
+.model-btn:hover,.model-btn[aria-expanded="true"]{background:var(--paper);color:var(--ink)}
+.model-btn .mb-l{overflow:hidden;text-overflow:ellipsis}
+.model-btn .i{flex-shrink:0;color:var(--ink-3);transition:transform .15s var(--ease)}
+.model-btn[aria-expanded="true"] .i{transform:rotate(180deg)}
+.mmenu{width:248px}
+.mmenu .menu-item{align-items:flex-start;gap:8px}
+.mm-t{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
+.mm-l{font-weight:600}
+.mm-n{font-size:12.5px;line-height:1.45;color:var(--ink-3)}
+.mm-c{flex-shrink:0;display:flex;padding-top:2px;visibility:hidden}
+.mm-c svg{color:var(--ink)}
+.mmenu .menu-item[aria-checked="true"] .mm-c{visibility:visible}
 .disclaimer{margin:7px 0 0;text-align:center;font-size:12px;line-height:1.4;color:var(--ink-3)}
 .chat-off{font-size:13px;line-height:1.5;color:var(--ink-2);margin:0 0 8px;padding:8px 12px;background:var(--paper);border-radius:10px}
 .chat-off:empty{display:none}
@@ -486,6 +515,7 @@ body.chat-wide .msgs{padding-top:32px}
   .btn{height:40px}
   .hr-k{display:none}
   .send{width:44px;height:44px}
+  .model-btn{height:44px}
   .composer textarea{height:44px;padding:10px 0}
 }
 @media (prefers-reduced-motion:reduce){
@@ -494,7 +524,7 @@ body.chat-wide .msgs{padding-top:32px}
 
 /* tablets in portrait and small laptops: the split view stays, with a narrower panel and fewer FAQ columns */
 @media (max-width:1100px) and (min-width:900px){
-  main{grid-template-columns:minmax(0,1fr) 360px}
+  main{grid-template-columns:minmax(0,1fr) var(--aside-w,360px)}
   .view-matrix{padding:24px 24px 36px}
   .faq{grid-template-columns:1fr}
   .how ol{grid-template-columns:1fr;gap:14px}

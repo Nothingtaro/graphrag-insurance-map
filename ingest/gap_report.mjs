@@ -1,4 +1,4 @@
-// B12 (PLAN.md): which policy clauses no graph node cites yet, per document.
+// B12: which policy clauses no graph node cites yet, per document.
 //   node ingest/gap_report.mjs              full report -> ingest/out/gap_report.md, summary on stdout
 //   node ingest/gap_report.mjs --summary    one summary line (build_data.py runs this after every build)
 //   node ingest/gap_report.mjs --doc T1     also list that document's gaps on stdout

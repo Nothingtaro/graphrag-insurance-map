@@ -14,12 +14,21 @@ PyMuPDF 2.x extracts some Thai lines differently, and `build_data.py` then refus
 
 ```bash
 pip install -r ingest/requirements.txt       # pymupdf, pythainlp (pinned)
+python -I ingest/split_sources.py            # only after downloading a registrar order again: cut the pages each
+                                             #   document uses into doc/oic/ (the cut PDFs are committed; --check verifies)
 python -I ingest/extract.py                  # phase 1: every document in sources.json (or --only ev-t1-2568)
 python -I ingest/quality.py                  # quality report → ingest/out/quality.md
 python -I ingest/build_data.py               # phase 2: → public/js/data.js + ingest/out/structure.md (--check = validate only)
                                              #   also runs check_bm25.mjs --verify (requires node)
 node ingest/check_bm25.mjs                   # what full-text search (the app's own BM25) finds for the example questions
 python -I -m unittest discover -s ingest/tests -v
+
+node ingest/eval_route.mjs --strict          # E1 (= npm run eval); --ablate: context size and gold recall per retrieval step
+node ingest/eval_retrieval.mjs               # M1: Recall@k / MRR per search config → out/eval_retrieval.md
+node ingest/eval_retrieval.mjs --context     # M1 end to end: gold clause in the context build() sends, with/without pruning
+node ingest/eval_retrieval.mjs --paraphrase  # M2: router labels on reworded questions, and node search (B1)
+node ingest/eval_rules.mjs --strict          # M3: rule evaluator on fact scenarios
+node ingest/lint_graph.mjs --strict          # semantic lint of the graph → out/lint.md
 ```
 
 Everything under `ingest/out/` is generated and is not committed.
@@ -28,19 +37,27 @@ Everything under `ingest/out/` is generated and is not committed.
 
 | File | Purpose |
 |---|---|
-| `sources.json` | Document registry: id, in-app key (`T1`, `EV1`, …), clause-id prefix, file name, product, type |
+| `sources.json` | Document registry: id, in-app key (`T1`, `EV1`, …), clause-id prefix, file name, product, type. Documents cut from a registrar order also carry `issuer`, `effective`, and `origin` (URL, sha256, page range); corpus-only documents carry `with`, the documents whose questions also search them |
+| `split_sources.py` | Cuts the pages a document uses out of a downloaded registrar order (46/2567 is one 447-page PDF), after checking its sha256 |
 | `thai_fix.py` | Glyph-level Thai text repair (no I/O, unit-testable) |
 | `extract.py` | PDF → per-page text + tables + layout data |
 | `quality.py` | Before/after repair metrics and a manual review list |
 | `tests/` | Unit tests built from real samples in the files |
 | `structure.py` | Phase 2: page text → sections → clauses → chunks (no I/O, unit-testable) |
+| `structure_law.py` | Phase 2 for laws, regulations, registrar orders and OIC guides (`"layout": "law"` in sources.json): มาตรา / ข้อ / N. numbering, Thai digits and presentation forms, footnotes and signature blocks; same chunk ids as `structure.py` |
 | `graph.py` | Phase 2: the hand-reviewed graph layer: plans, coverages, grants, conditions/exclusions, clause descriptions, example questions |
 | `graph_ext.py` | Phase B nodes: events, factors, definitions, deadlines, recovery, and Compulsory Motor Insurance as a plan (`interp` = needs confirmation) |
 | `interp_review.py` | Review status of each interpretive reading |
 | `vehicles.py` | Car brands/models sold in Thailand + powertrain (BEV/PHEV/EREV/HEV/ICE/ambiguous), so `route.js` can choose EV or standard wordings. `python -I -X utf8 ingest/vehicles.py` runs a self-check |
 | `build_data.py` | Phase 2: merges both layers, validates every reference, and writes `public/js/data.js` |
-| `eval/questions.json`, `eval_route.mjs` | E1 eval set: runs the app's `route.js` + BM25 on test questions and writes `out/eval.md` |
-| `check_bm25.mjs` | Runs the BM25 from `public/js/app.js` on the example questions, to check the "text search only" comparisons |
+| `rules.py` | C1: evaluable conditions (`when` / `effect`) on condition templates, and the facts they test; validated by the build |
+| `eval/questions.json`, `eval_route.mjs` | E1 eval set: runs the page's `route.js` and `context.js` (the exact context sent to Claude) on test questions and writes `out/eval.md`; `--ablate` compares context size and gold-clause recall with each retrieval step on its own |
+| `eval/retrieval.json`, `eval/paraphrase.json`, `eval_retrieval.mjs` | M1: Recall@k / MRR of text search per configuration (A1 headings, B2 expansion); `--context`: the same queries end to end through `build()`, with and without subgraph pruning; M2 (`--paraphrase`): router recall when the same question is asked in other words, and what node search (B1) adds |
+| `eval/scenarios.json`, `eval_rules.mjs` | M3: facts → expected outcome for the rule evaluator (`public/js/rules.js`), each case citing the clause that decides it |
+| `dense_ablation.mjs` | A2: dense and hybrid (RRF) retrieval measured against BM25; an experiment, not used by the app |
+| `lint_graph.mjs` | E1: semantic checks of the graph that reference checks cannot catch (contradictions, wording drift, ambiguous synonyms) |
+| `draft_gaps.mjs` | E2: asks Claude to draft nodes for uncited clauses, verifies every quote against the text, writes a review sheet; never edits the graph |
+| `check_bm25.mjs` | Runs the page's BM25 (`public/js/search.js`) on the example questions, to check the "text search only" comparisons |
 | `gap_report.mjs` | Lists policy clauses that no graph node cites yet |
 | `feedback_report.mjs` | Summarises answer feedback and drafts eval cases from 👎 |
 
@@ -59,6 +76,11 @@ Everything under `ingest/out/` is generated and is not committed.
 Raw text therefore comes out as `ภายใต้้การคุ้้�มครอง เงื่่Æอนไข`. Checking every case showed that the stray glyphs are always **added** on top of a real tone mark and never replace a missing character, so they can be removed without losing information.
 
 **2020 edition (made in Word):** sara am is stored as "zero-width space + า" (`ท า`, `ต ่า`). It is fixed by looking at glyph widths, so real spaces are not affected.
+No 2020 file is in the corpus any more, but the fix stays for any 2020 wording added later.
+
+**OIC registrar orders (46/2567, 51/2568; TH SarabunPSK):** in the bold face, พ has no Unicode mapping and comes out as a space,
+so `ทุพพลภาพ` reads `ทุ  ลภา `. The lost พ keeps its own advance width (0.482 em against 0.226 em for a real space), so `thai_fix.lost_pho`
+restores it from the width, only for bold TH SarabunPSK. Each char carries its span's font and size for this check.
 
 **Tables:** PyMuPDF's table text extraction orders characters along the x axis, which detaches tone marks (`สญหาย ุ`).
 So `find_tables()` is used only to find cell boundaries, and the cell text is extracted in stream order instead.
@@ -72,7 +94,7 @@ and lines on the same baseline are merged into one tab-separated row (e.g. `“�
 See `out/quality.md` for the latest figures. At the time of writing:
 
 - Dictionary coverage, 2025 edition: **~76% → ~99.6%**
-- Dictionary coverage, 2020 edition: **~98.3% → ~99.9%**
+- Dictionary coverage, 46/2567 forms (Type 4, Type 4 with CMI, CMI, endorsements): **~99.3–99.7% → ~99.7–99.9%**
 - Stray glyphs and malformed vowel/tone clusters: **0** in every file
 - **21 tables** recovered (premium refund rates, EV battery compensation, service centre directory)
 
@@ -84,7 +106,9 @@ See `out/quality.md` for the latest figures. At the time of writing:
 
 ## Phase 2: sections, clauses and the graph
 
-**Structure (`structure.py`):** section and endorsement headings are detected from the font (DB Sathorn ≥ 14 pt in the 2025 edition, bold in the 2020 edition).
+**Structure (`structure.py`):** section and endorsement headings are detected from the font (DB Sathorn ≥ 14 pt in the 2025 edition, bold in the OIC forms).
+The OIC forms name their coverage sections (`หมวดการคุ้มครองความรับผิดต่อทรัพย์สินบุคคลภายนอก` → `pd`, `ผู้ประสบภัยจากรถ` → `v`) and open each
+endorsement with a header table (`รหัสบริษัท … ร.ย.04`); the parser turns that table into the endorsement heading and drops the blank form rows.
 Multi-line headings are merged, and endorsement codes become ids (`ร.ย.ภ.10` → `rp10`, `ร.ย.ฟ.01` → `ryf01`).
 A clause (`ข้อ N.`) or sub-clause (`N.M`) only counts as a heading if its number follows the previous one,
 so a line such as `ข้อ 3.1.5 มาใช้บังคับโดยอนุโลม` (a cross-reference that happens to start a new line) is not split off as a new clause.
@@ -112,19 +136,35 @@ and three EV plans were added (battery paid by age: 100%, minus 10% a year down 
 
 ### What the graph contains
 
-- **Coverage:** 8 topics × 11 plans (`grants`). Each cell has its conditions, exclusions, deductibles and **entitlements** (`kind: "ben"`),
+- **Coverage:** 8 topics × 10 plans (`grants`). Each cell has its conditions, exclusions, deductibles and **entitlements** (`kind: "ben"`),
   for example a 500,000 THB/person minimum, loss of use of 500/700/1,000 THB/day, the insurer defending the case, advance payment when the car's software fails,
   full sum insured for a total loss (≥ 70%), towing capped at 20%, a 30-day choice to take back or give up a recovered stolen car, and per-clause ร.ย.01–03 benefits.
-- **General policy terms** (`topics` × `terms`): 10 topics not tied to any one coverage: premium payment, claim notice,
-  wrongful claim denial (15% interest), arbitration, no-claim discount, claims-history surcharge, vehicle transfer/sale, cancellation and refund,
-  fraud, and general exclusions. Each plan has its own summary; Type 4 (2020) lacks some topics and words others differently.
+- **General policy terms** (`topics` × `terms`): 12 topics not tied to any one coverage: premium payment, claim notice,
+  wrongful claim denial (15% interest), arbitration, no-claim discount, claims-history surcharge, rating factors, other discounts, vehicle transfer/sale,
+  cancellation and refund, fraud, and general exclusions. Each plan has its own summary; Type 4 words some topics differently (its own transfer clause, a 50% top no-claim step).
+  `rating` and `discount` cite the 46/2567 tariff (`TRF`) and exist only for the plans it goes with (Types 1 to 5). `absent` says so for EV and CMI,
+  and `cite` lets all their clauses through when no plan is named. The same plans' `pay` adds the tariff's ban on instalments, `malus` adds the driver's
+  return to level 1 after an at-fault accident, and Type 4's `ncb` and `malus` quote the tariff's split by use (40% personal, 50% other) next to the form's 50%.
+  `lint_graph.mjs` lets a term cite a document that goes with the plan's wording.
 - **Example questions**, each with a `bm25` expectation of what full-text search should find (as described in `textOnly`). `build_data.py` checks these on every build.
 
-**Type 4 Protection** (`T4SG`, plan `p4sg`): clauses 0–16 are word-for-word identical to Type 4 (checked chunk by chunk), plus clause 17 (no-claim discount)
-and clause 18 (claims-history surcharge). `graph.py` builds the nodes of both documents from one template (`T4_DOCS`), and `graph_ext._mirror_t4()`
-creates a T4SG twin for every node that cites Type 4. The build still validates every reference against the real T4SG text.
+**Type 4, CMI and the 46/2567 endorsements:** the 2020 Type 4, Type 4 Protection and CMI files were replaced by the official forms attached to
+registrar order 46/2567 (in force for every car from 1 January 2026), cut from the order with `split_sources.py`. Against 2020, Type 4 gained
+clause 7 (advance payment when the car's software fails), so old clauses 7–16 are now 8–17, plus 8.3 (cyber breach), 18 (no-claim discount,
+20/30/40/50%) and 19 (claims-history surcharge). That is why the separate Type 4 Protection plan is gone: the official form now has what set it apart.
+The CMI wording is unchanged apart from spelling, with the advance-payment endorsement added.
+Documents that no plan uses are corpus-only (`meta.corpus_only`): `T4C`, Type 4 with CMI in one policy, which repeats both texts word for word
+and so is searched only when a question names no plan (`"with": []`); `END`, the endorsements the insurer copies lack (ร.ย.04–29, ร.ย.31,
+hazardous goods, flood, natural disaster, alcohol-free), searched alongside Types 1, 2, 3 and 5; and twelve laws, regulations, registrar orders and OIC guides
+(the CMI Act and its ministerial regulations and orders go with `CMI`, the 46/2567 tariff with the standard plans, the rest with every plan).
+`search.js` puts their hits after the plan's own top 5, at most 3 of them (`sharedMax`, `sharedFloor`). Ranked together, short law sections pushed the policy clauses out.
+Registrar order 51/2568 is also in the graph: the CMI cap (`cmi_cap`: 504,000 baht a person, 20 million an accident) and a TPBI floor note on the bodily-injury cell of
+Types 1, 2, 3, 5 and EV (`tpbi_floor_*`: 500,000 baht a person, 20 million an accident from 1 January 2026, replacing the 10 million in the 46/2567 tariff).
+`graph_ext.LAW_DEADLINES` adds deadlines set by law or the regulator (suing the insurer, tort, initial damages, claim payment, CMI policy period).
 
-**Out-of-scope questions** (`graph_ext.OUT_OF_SCOPE` → `DATA.out_of_scope`): other insurance types, premium prices, and choosing an insurer or garage.
+**Out-of-scope questions** (`graph_ext.OUT_OF_SCOPE` → `DATA.out_of_scope`): other insurance types, premium prices, choosing an insurer or garage, and contact numbers or claim status.
+A price question that also names a tariff topic (`rating`, `discount`) is partial: Claude gives the rule and the percentages, and says the price in baht is not in the data.
+The contact reply lists only the channels in `graph_ext.CONTACTS`, each checked against the organisation's own publication, whose URLs are listed with the entry. `build_data.py` refuses a contact without sources. `ignore_topics` keeps "เบอร์แจ้งเคลม" a contact question even though it names the claim topic, and the router reads "ไซเบอร์" as "cyber" before matching so it does not look like "เบอร์".
 If the whole question is out of scope, the app replies with a standard message without calling Claude. If only part is, Claude answers the motor insurance part and says the rest is not in the data.
 
 ```bash
@@ -134,7 +174,11 @@ node ingest/gap_report.mjs --doc T1  # gaps for one document
 
 ### Known limitations
 
-- Type 4 still uses the 2020 wording, because no 2025 edition is in `doc/`.
+- Types 1, 2, 3, 5 and the EV wordings are an insurer's published copies, not the OIC forms. A diff against 46/2567 and 47/2566
+  found Type 3 identical in substance; Types 1, 2 and 5 say "ผู้ผลิตรถยนต์ไฟฟ้า" in a recovery clause
+  that the form words "ผู้ผลิตรถยนต์"; Type 5 uses the Type 1/2/3 wording of the wrongful-denial clause; and the EV transfer clause (ข้อ 9)
+  is newer than 47/2566, probably from order 45/2567, which is not in the corpus.
+- Most `END` and `T4C` clauses are found by text search only: no graph node cites them yet (see `out/gap_report.md`).
 - Some very long paragraphs are still cut at a space between phrases rather than at a sentence start, and where a new paragraph is not indented, the text stays joined as one line.
 - Flood under Type 1 is an interpretation (the cover is all-risks and has no flood exclusion). It is provisionally accepted in `interp_review.py` pending claims-team confirmation.
 - The 3+ plan does not include the theft/fire section as listed in its policy schedule, which is not in the dataset yet.

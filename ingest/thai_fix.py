@@ -12,6 +12,10 @@ Two kinds of damage were measured in the source files (see ingest/README.md):
 2563 editions (Word -> PDF):
   * SARA AM is drawn as a zero-width space followed by SARA AA  -> "ท า" instead of "ทำ"
 
+OIC registrar orders (46/2567, 51/2568; TH SarabunPSK Bold subsets):
+  * the glyph for PHO PHAN (พ) has no Unicode mapping and comes out as a space -> "ทุ  ลภา" instead of
+    "ทุพพลภาพ". It keeps its own advance (0.482 em, a real space is 0.226 em), so the width tells them apart.
+
 The functions work on PyMuPDF "rawdict" chars, because the decision needs the glyph
 width and position, which plain text extraction throws away.
 """
@@ -31,6 +35,17 @@ JUNK_GLYPHS = set("ÆÇÃÄÊË³�")  # Æ Ç Ã Ä Ê Ë ³ �
 SPACE_LIKE = {" ": " ", " ": " ", " ": " ", " ": " ",
               "\n": " ", "\r": " ", " ": " ", " ": " "}  # some lines carry a literal line break glyph
 ZERO_W = 0.3  # points; marks and the stray glyphs are drawn with no advance
+PHO_PHAN = "พ"
+PHO_EM = 0.482     # advance of พ in TH SarabunPSK Bold, in em; a space there is 0.226 em
+PHO_TOL = 0.012
+
+
+def lost_pho(c: dict) -> bool:
+    """A space char that is really พ drawn with an unmapped bold Sarabun glyph (needs 'font' and 'size' on the char)."""
+    font, size = c.get("font") or "", c.get("size") or 0
+    if c["c"] != " " or size <= 0 or "sarabun" not in font.lower() or "bold" not in font.lower():
+        return False
+    return abs((c["bbox"][2] - c["bbox"][0]) / size - PHO_EM) < PHO_TOL
 
 
 def is_thai(ch: str) -> bool:
@@ -69,6 +84,10 @@ def clean_chars(chars: list[dict], stats: Counter | None = None) -> str:
                 chars[i + 2] = dict(chars[i + 2], c="")
                 continue
         if ch == "":
+            continue
+        if lost_pho(c):
+            out.append(PHO_PHAN)
+            stats["pho_restored"] += 1
             continue
         if ch in MARKS and prev == ch:
             stats["duplicate_mark"] += 1

@@ -1,5 +1,6 @@
 // Local stand-in for the claude.ai artifact runtime's `window.claude.use('sample')`.
-// app.js calls sample(messages, { signal, onText, tools }) and expects { text } back, exactly as on claude.ai.
+// app.js calls sample(messages, { signal, onText, tools, model }) and expects { text } back, exactly as on claude.ai.
+// sample.models = { list, default } is the server's model menu (GET /api/health); `model` must be one of its ids.
 // Each model turn goes through the local server (server.mjs -> Claude API). Tools run here in the page,
 // because their execute() functions drive the graph UI.
 (function () {
@@ -13,12 +14,12 @@
   }
 
   // One model turn. Streams text deltas to onDelta, resolves with { content, stop_reason, model }.
-  async function turn(messages, tools, signal, onDelta, effort) {
+  async function turn(messages, tools, signal, onDelta, effort, model) {
     let res;
     try {
       res = await fetch('/api/messages', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ messages, tools, effort }), signal
+        body: JSON.stringify({ messages, tools, effort, model }), signal
       });
     } catch (e) {
       throw e && e.name === 'AbortError' ? fail('cancelled') : fail('connection_error', String(e));
@@ -79,17 +80,17 @@
   }
 
   async function sample(msgs, opts = {}) {
-    const { signal, onText, tools, effort } = opts;
+    const { signal, onText, tools, effort, model } = opts;
     const defs = tools && tools.length
       ? tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema }))
       : undefined;
     const convo = msgs.map(m => ({ role: m.role, content: m.content }));
-    let lastText = '';
+    let lastText = '', lastModel;
     for (let round = 0; round < MAX_ROUNDS; round++) {
       let acc = '';
-      const msg = await turn(convo, defs, signal, d => { acc += d; if (onText) onText({ text: acc }); }, effort);
+      const msg = await turn(convo, defs, signal, d => { acc += d; if (onText) onText({ text: acc }); }, effort, model);
       const content = echoable(msg.content || []);
-      lastText = textOf(content) || acc;
+      lastText = textOf(content) || acc; lastModel = msg.model;
       if (msg.stop_reason === 'refusal') throw fail('refused', 'refused', lastText);
       if (msg.stop_reason !== 'tool_use' || !tools) return { text: lastText, stopReason: msg.stop_reason, model: msg.model };
 
@@ -106,11 +107,11 @@
         }
         results.push({ type: 'tool_result', tool_use_id: b.id, content: out, ...(isError ? { is_error: true } : {}) });
       }
-      if (!results.length) return { text: lastText };
+      if (!results.length) return { text: lastText, model: lastModel };
       convo.push({ role: 'user', content: results });
       if (signal && signal.aborted) throw fail('cancelled');
     }
-    return { text: lastText };
+    return { text: lastText, model: lastModel };
   }
   sample.limits = () => Promise.resolve({ tools: true });
 
@@ -118,7 +119,11 @@
     use(name) {
       if (name !== 'sample') return Promise.reject(fail('capability_disabled', 'only "sample" is available locally'));
       // null when the page isn't served by server.mjs (e.g. opened as a file) -> app shows the offline note
-      return fetch('/api/health').then(r => (r.ok ? sample : null)).catch(() => null);
+      return fetch('/api/health').then(r => {
+        if (!r.ok) return null;
+        return r.json().then(h => { sample.models = { list: Array.isArray(h.models) ? h.models : [], default: h.model || null }; return sample; },
+          () => sample);
+      }).catch(() => null);
     }
   };
 })();

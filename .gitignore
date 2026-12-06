@@ -6,10 +6,10 @@ __pycache__/
 .venv/
 venv/
 
-# scratch, research, presentation (keep only the B19 review page generator)
+# scratch, research, working notes and plans (kept locally, not published)
 presentation/
-research/*
-!research/b19_review/
+research/
+docs/
 PLAN.md
 kg/
 doc/external/

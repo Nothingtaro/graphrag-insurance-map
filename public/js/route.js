@@ -18,8 +18,6 @@ function makeRouter(D) {
     ['p1', ['ประเภท1', 'ชั้น1', 'ชั้นหนึ่ง', 'type1']],
     ['p2', ['ประเภท2', 'ชั้น2', 'ชั้นสอง', 'type2']],
     ['p3', ['ประเภท3', 'ชั้น3', 'ชั้นสาม', 'type3']],
-    // ป้องกันภัย before ประเภท 4: "ประเภท 4 ป้องกันภัย" must not also name ประเภท 4
-    ['p4sg', ['ประเภท4ป้องกันภัย', 'ชั้น4ป้องกันภัย', 'ประกันภัยรถยนต์ป้องกันภัย', 'ป้องกันภัย', 'type4sg']],
     ['p4', ['ประเภท4', 'ชั้น4', 'ชั้นสี่', 'type4']],
     ['cmi', ['พ.ร.บ', 'พรบ', 'ภาคบังคับ', 'ผู้ประสบภัยจากรถ']]
   ];
@@ -78,7 +76,7 @@ function makeRouter(D) {
     return out;
   }
   const DEF_ASK = /คืออะไร|คือไร|หมายถึง|หมายความ|นิยาม|แปลว่า|ความหมาย|นับเป็น|ถือเป็น/;
-  const DL_ASK = /กี่วัน|ภายในกี่|ภายในเมื่อ|กำหนดเวลา|ระยะเวลา|นานแค่ไหน|กี่เดือน|เมื่อไหร่ต้อง|เมื่อไรต้อง|ต้องทำอะไร|หน้าที่|ทันไหม|เกินกำหนด|หมดเขต/;
+  const DL_ASK = /กี่วัน|กี่ปี|อายุความ|ภายในกี่|ภายในเมื่อ|กำหนดเวลา|ระยะเวลา|นานแค่ไหน|กี่เดือน|เมื่อไหร่ต้อง|เมื่อไรต้อง|ต้องทำอะไร|หน้าที่|ทันไหม|เกินกำหนด|หมดเขต/;
   const REC_ASK = /ไล่เบี้ย|เรียกเงินคืน|เรียกคืน|รับช่วงสิทธิ|เรียกร้องจากผู้ผลิต|ฟ้องผู้ผลิต|ฟ้องอู่|ใครจ่ายก่อน/;
   // ---------- question type (B18): the shape of answer the user expects; several can apply ----------
   // definition / deadline / recovery use the intents above; the rest are matched here on the normalised text
@@ -93,25 +91,35 @@ function makeRouter(D) {
   // the user tells what happened to them (with an event or factor the graph knows), not what a plan covers in general
   const NARRATE = /เมื่อ(วาน|คืน|เช้า|กี้)|วันนี้|ตะกี้|เพิ่ง|ผม|ฉัน|หนู|ดิฉัน|กระผม|แฟน|ลูกชาย|ลูกสาว|คุณพ่อ|คุณแม่/;
 
-  // ---------- out of scope (B17): another insurance, premium price, which company; DATA.out_of_scope ----------
+  // ---------- out of scope (B17): another insurance, premium price, which company, contact numbers; DATA.out_of_scope ----------
   // motor context: the question also names a plan or car, or talks about driving: then it is only partly out of scope
   const MOTOR = /รถ|ขับ|ชน|พ\.?ร\.?บ|กรมธรรม์/;
   // words that make a question about insurance or driving even when no plan, coverage or event is recognised
   const ON_TOPIC = /รถ|ขับ|(?<!ประชา)ชน(?!ิด|ะ|บท)|พ\.?ร\.?บ|กรมธรรม์|ประกัน|คุ้มครอง|เคลม|เบี้ย|สินไหม|ชดใช้|ค่าเสียหาย|ส่วนแรก|คู่กรณี|อุบัติเหตุ|ซ่อม|อู่|จ่าย|บาดเจ็บ|เสียชีวิต|ขโมย|สูญหาย|น้ำท่วม|ไฟไหม้|แบต|ใบขับขี่|ชั้น\d|ประเภท\d|insurance|claim|policy|\bcar\b|\bev\b/i;
   function outOfScope(text, r) {
-    const ids = longest(text, D.out_of_scope || []);
+    // "ไซเบอร์" holds "เบอร์" (number): "ภัยไซเบอร์อะไรบ้าง" must not read as a request for a phone number
+    const ids = longest(String(text).replace(/ไซเบอร์/g, 'cyber'), D.out_of_scope || []);
     if (!ids.length) return null;
     const o = D.out_of_scope.find(x => x.id === ids[0]);
     if ((o.unless_topics || []).some(t => r.topics.includes(t))) return null;
-    const content = r.covs.length || r.topics.length || r.events.length || r.factors.length || r.definitions.length || r.deadlines || r.recovery;
+    // ignore_topics: "เบอร์แจ้งเคลม" names the claim topic but asks only for a number
+    // (a claim "procedure" question also raises the deadline flag; only an explicit deadline question counts here)
+    const topics = r.topics.filter(t => !(o.ignore_topics || []).includes(t));
+    const deadlines = o.ignore_topics ? DL_ASK.test(norm(text)) : r.deadlines;
+    const content = r.covs.length || topics.length || r.events.length || r.factors.length || r.definitions.length || deadlines || r.recovery;
     const partial = o.kind === 'other_insurance' ? !!(r.plans.length || r.vehicle || MOTOR.test(norm(text))) : !!content;
     return { id: o.id, kind: o.kind, name: o.name, partial };
   }
 
+  // a definition's term without its scope note in brackets ("ผู้ขับขี่ (EV เท่านั้น)" -> ผู้ขับขี่), plus its synonyms
+  const DEF_TERMS = (D.definitions || []).map(d => [d.id, [d.term.replace(/\(.*?\)/g, ''), ...(d.syn || [])]
+    .map(t => norm(t).replace(/[“”"]/g, '')).filter(t => t.length > 2)]);
   function definitionsIn(text) {
     const n = norm(text);
     if (!DEF_ASK.test(n)) return [];
-    return (D.definitions || []).filter(d => { const t = norm(d.term).replace(/[“”"]/g, ''); return t.length > 1 && (n.includes(t) || n.includes(t.replace(/^(ความ|การ)/, ''))); }).map(d => d.id);
+    const hit = DEF_TERMS.map(([id, ts]) => [id, ts.find(t => n.includes(t) || n.includes(t.replace(/^(ความ|การ)/, '')))]).filter(([, t]) => t);
+    // "รถยนต์เสียหายสิ้นเชิง" also contains "รถยนต์": the longer term is the one asked about
+    return hit.filter(([, t]) => !hit.some(([, u]) => u !== t && u.includes(t))).map(([id]) => id);
   }
 
   // ---------- which car: the EV wordings cover battery-electric cars only (หมวด 1 ข้อ 2) ----------
