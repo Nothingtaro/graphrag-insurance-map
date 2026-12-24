@@ -4,7 +4,7 @@
 // Load in Node with new Function(src + ';return makeContext')().
 //
 // hooks (all optional): step(label) · allow(clauseIds) · search(bm25Result) · grant(plan, cov, status) · compare(cov)
-//   · overview(plan) · terms(topic, plan|null)
+//   · overview(plan) · terms(topic, plan|null) · outcome(plan, cov, ruleResult)
 // deps: { router: makeRouter(D), search: makeSearch(D), rules?: makeRules(D) }
 function makeContext(D, deps) {
   const { STATUS, KIND, KIND_VIA } = makeContext.LABELS;
@@ -20,7 +20,7 @@ function makeContext(D, deps) {
   // documents (absent = all, [] = none, so it is found only by a search over every document)
   const SHARED = ((D.meta || {}).corpus_only || []).filter(k => D.docs[k]);
   const sharedWith = docs => SHARED.filter(k => !docs.includes(k) && (!D.docs[k].with || D.docs[k].with.some(d => docs.includes(d))));
-  const NOOP = { step() {}, allow() {}, search() {}, grant() {}, compare() {}, overview() {}, terms() {} };
+  const NOOP = { step() {}, allow() {}, search() {}, grant() {}, compare() {}, overview() {}, terms() {}, outcome() {} };
   const hk = h => Object.assign({}, NOOP, h || {});
 
   // reverse index: clause -> where it is used in the graph
@@ -134,7 +134,12 @@ function makeContext(D, deps) {
       const c = resolveCov(cv);
       h.step('เทียบเรื่อง ' + cov(c).name + ' ทุกแผน');
       h.compare(c);
-      return { coverage_id: c, coverage: cov(c).name, plans: D.plans.map(p => ({ plan_id: p.id, plan: p.name, status: STATUS[D.grants[p.id][c].s], summary: D.grants[p.id][c].sum })) };
+      // details are listed most relevant first; the first two carry the clauses the summary rests on, so the answer can cite them
+      return { coverage_id: c, coverage: cov(c).name, plans: D.plans.map(p => {
+        const g = D.grants[p.id][c], basis = g.details.slice(0, 2).map(d => ({ name: D.details[d].name, clause_ids: D.details[d].clauses }));
+        h.allow([...g.clauses, ...basis.flatMap(b => b.clause_ids)]);
+        return { plan_id: p.id, plan: p.name, status: STATUS[g.s], summary: g.sum, basis };
+      }) };
     },
     // C3: what differs between two plans, per coverage, by detail template
     diffPlans({ plan_a, plan_b, coverages }, h) {
@@ -224,13 +229,19 @@ function makeContext(D, deps) {
   }
 
   // build(text): the page-side retrieval for one question (one Claude call, no tools needed)
+  // opt.carry = makeSituation().merge(...): the question filled in from the conversation (route, facts, search text)
   function build(text, h, opt) {
     // B1 (suggest) on: on the paraphrase set (M2) it added 7 right nodes (6 on held-out items), 0 wrong, 2 near misses
     h = hk(h); opt = Object.assign({ prune: true, paths: true, definitions: true, suggest: true, diff: true, rules: true }, opt || {});
     const allowed = new Set(), allow0 = h.allow;
     h.allow = ids => { ids.forEach(k => allowed.add(k)); allow0(ids); };
-    const R = route(text), { plans: plansIn, covs: covsIn, topics: topicsIn, flags, vehicle } = R;
+    const carry = opt.carry || null, query = carry ? carry.query : text, unsure = carry ? carry.unsure : [];
+    const R = carry ? carry.R : route(text), { plans: plansIn, covs: covsIn, topics: topicsIn, flags, vehicle } = R;
     const ctx = {};
+    if (carry && carry.carried.length) {
+      ctx.from_conversation = carry.carried;
+      h.step('ใช้ข้อมูลจากที่คุยไว้: ' + carry.carried.join(', '));
+    }
     // phase B nodes: keep only what belongs to the plans asked about (all plans when none is named)
     const docsIn = plansIn.length ? (ds => new Set([...ds, ...sharedWith(ds)]))(plansIn.map(p => plan(p).doc)) : null;
     const inDocs = k => !docsIn || docsIn.has(D.clauses[k].doc);
@@ -240,7 +251,7 @@ function makeContext(D, deps) {
     const nodeOf = (kind, id) => kind === 'event' ? D.events.find(e => e.id === id) : D.factors.find(f => f.id === id);
     let found = [...R.events.map(id => ['เหตุการณ์', nodeOf('event', id), null]), ...R.factors.map(id => ['ปัจจัย', nodeOf('factor', id), null])];
     // a question about a general policy topic (cancel, transfer, NCB) or a definition has no scenario to fill in
-    const suggested = opt.suggest && !found.length && !R.offtopic && !R.topics.length && !R.definitions.length ? suggestNodes(text) : [];
+    const suggested = opt.suggest && !found.length && !R.offtopic && !R.topics.length && !R.definitions.length && query === text ? suggestNodes(text) : [];
     found = found.concat(suggested.map(s => [s.kind === 'event' ? 'เหตุการณ์' : 'ปัจจัย', nodeOf(s.kind, s.id), 'text_similarity']));
     const scen = [];
     if (found.length) {
@@ -274,7 +285,7 @@ function makeContext(D, deps) {
       h.step('ส่วนที่อยู่นอกข้อมูล: ' + o.name);
     }
     const entries = { cars: vehicle ? vehicle.cars.map(c => c.id) : [], events: found.filter(f => !f[1].type).map(f => f[1].id), factors: found.filter(f => f[1].type).map(f => f[1].id) };
-    ctx.text_hits = T.searchChunks({ query: text, plan: plansIn.length === 1 ? plansIn[0] : undefined, plans: plansIn }, h).hits;
+    ctx.text_hits = T.searchChunks({ query, plan: plansIn.length === 1 ? plansIn[0] : undefined, plans: plansIn }, h).hits;
     const covLinks = x => (x.graph_links || []).filter(l => l.coverage_id);
     let grants = [];
     // coverage-major: if the cap below cuts anything, whole comparisons survive and every named plan keeps some coverages
@@ -299,13 +310,13 @@ function makeContext(D, deps) {
     if (explicit && grants.length > cap) ctx.omitted = grants.slice(cap).map(([p, c]) => plan(p).name + ' / ' + cov(c).name);
     grants = grants.slice(0, cap);
     // D1: the details the question points at: those of the events/factors found, and those whose clauses the text search hit
-    const focus = opt.prune ? { query: text, details: new Set(found.flatMap(([, n]) => n.details)), clauses: new Set(ctx.text_hits.map(x => x.clause_id)) } : null;
+    const focus = opt.prune ? { query, details: new Set(found.flatMap(([, n]) => n.details)), clauses: new Set(ctx.text_hits.map(x => x.clause_id)) } : null;
     ctx.graph_facts = grants.map(([p, c]) => T.coverage({ plan: p, coverage: c, focus }, h));
     // C3: two plans side by side -> what differs between them, by condition template
     if (opt.diff && plansIn.length === 2 && (covsIn.length || R.qtype.includes('compare'))) ctx.plan_diff = T.diffPlans({ plan_a: plansIn[0], plan_b: plansIn[1], coverages: covsIn }, h);
     // C1/C2: conditions evaluated on the facts the question states; what is still unknown and would change the result
     if (opt.rules && RL && grants.length) {
-      const facts = RL.factsFrom(R, text);
+      const facts = carry ? carry.facts : RL.factsFrom(R, text);
       // the details explain() names: their rules decide the result, and their clauses are cited
       const named = r => [...r.applied, ...r.restored, ...r.unknown.map(x => x.id), ...r.lifted.flatMap(x => [x.id, x.by]),
         ...r.deductibles.map(x => x.id), ...r.limits.map(x => x.id), ...r.recourse.map(x => x.id || x)];
@@ -324,7 +335,8 @@ function makeContext(D, deps) {
         if (given.length) ctx.facts_stated = given.map(id => ({ fact: D.facts.find(f => f.id === id).name, value: facts[id] }));
         ctx.rule_eval = evals.map(([p, c, r]) => { const lines = RL.explain(r);
           return { plan: plan(p).name, coverage: cov(c).name, outcome: r.outcome, outcome_text: lines[0] || '', reasoning: lines.slice(1),
-            missing_facts: r.missing.slice(0, 2).map(m => m.ask) }; });
+            missing_facts: r.missing.filter(m => !unsure.includes(m.id)).slice(0, 2).map(m => m.ask) }; });
+        evals.forEach(([p, c, r]) => h.outcome(p, c, r));
         h.allow(evals.flatMap(([, , r]) => named(r).flatMap(id => (D.details[id] || { clauses: [] }).clauses)));
       }
     }

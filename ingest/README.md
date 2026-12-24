@@ -28,6 +28,7 @@ node ingest/eval_retrieval.mjs               # M1: Recall@k / MRR per search con
 node ingest/eval_retrieval.mjs --context     # M1 end to end: gold clause in the context build() sends, with/without pruning
 node ingest/eval_retrieval.mjs --paraphrase  # M2: router labels on reworded questions, and node search (B1)
 node ingest/eval_rules.mjs --strict          # M3: rule evaluator on fact scenarios
+node ingest/eval_followup.mjs --strict       # follow-up questions: what carries over from earlier turns
 node ingest/lint_graph.mjs --strict          # semantic lint of the graph → out/lint.md
 ```
 
@@ -54,6 +55,7 @@ Everything under `ingest/out/` is generated and is not committed.
 | `eval/questions.json`, `eval_route.mjs` | E1 eval set: runs the page's `route.js` and `context.js` (the exact context sent to Claude) on test questions and writes `out/eval.md`; `--ablate` compares context size and gold-clause recall with each retrieval step on its own |
 | `eval/retrieval.json`, `eval/paraphrase.json`, `eval_retrieval.mjs` | M1: Recall@k / MRR of text search per configuration (A1 headings, B2 expansion); `--context`: the same queries end to end through `build()`, with and without subgraph pruning; M2 (`--paraphrase`): router recall when the same question is asked in other words, and what node search (B1) adds |
 | `eval/scenarios.json`, `eval_rules.mjs` | M3: facts → expected outcome for the rule evaluator (`public/js/rules.js`), each case citing the clause that decides it |
+| `eval/followup.json`, `eval_followup.mjs` | Short conversations → the plan, coverage, topic and facts the last message should be answered with (`public/js/situation.js`). Written together with the code, so a regression test rather than a benchmark |
 | `dense_ablation.mjs` | A2: dense and hybrid (RRF) retrieval measured against BM25; an experiment, not used by the app |
 | `lint_graph.mjs` | E1: semantic checks of the graph that reference checks cannot catch (contradictions, wording drift, ambiguous synonyms) |
 | `draft_gaps.mjs` | E2: asks Claude to draft nodes for uncited clauses, verifies every quote against the text, writes a review sheet; never edits the graph |

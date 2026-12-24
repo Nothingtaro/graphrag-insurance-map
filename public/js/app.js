@@ -19,7 +19,9 @@
   const topicsFor = pid => TOPICS.filter(t => termOf(pid, t.id));
   // routing (route.js), text search (search.js) and retrieval (context.js) are DOM-free and shared with ingest/*.mjs
   const RT = makeRouter(D), SX = makeSearch(D);
-  const CX = makeContext(D, { router: RT, search: SX, rules: typeof makeRules === 'function' ? makeRules(D) : null });
+  const RL = makeRules(D), CX = makeContext(D, { router: RT, search: SX, rules: RL });
+  // what the chat has established so far (car, plan, what happened, facts): fills in follow-up questions
+  const ST = makeSituation(D, RL);
   // reverse index: clause -> where it is used in the graph
   const LINKS = CX.LINKS;
   const hitRank = {};
@@ -54,6 +56,8 @@
     panelright: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
     expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
     collapse: '<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="m14 10 7-7"/><path d="m3 21 7-7"/>',
+    download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+    quote: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
     chev: '<path d="m9 18 6-6-6-6"/>',
@@ -533,6 +537,10 @@
     const from = Math.max(0, at - 120), to = Math.min(t.length, at + 260);
     return (from > 0 ? '…' : '') + markText(t, c.hl, from, to) + (to < t.length ? '…' : '');
   }
+  const PARTS = {};
+  Object.keys(D.clauses).forEach(k => { const m = /^(.*)_p(\d+)$/.exec(k); if (m) (PARTS[m[1]] = PARTS[m[1]] || [])[m[2] - 1] = k; });
+  const baseOf = k => k.replace(/_p\d+$/, ''), partsOf = k => PARTS[baseOf(k)] || [k];
+  const refOf = k => D.clauses[k].ref.replace(/\s*\(ส่วนที่ \d+\/\d+\)/, '');
   function citeCard(k, full) {
     const c = D.clauses[k], doc = D.docs[c.doc];
     return `<div class="cite">
@@ -729,6 +737,8 @@
   const chatPane = document.getElementById('chatPane'), ctxPane = document.getElementById('ctxPane');
   function showTab(t) {
     const chat = t === 'chat';
+    // details sit beside the matrix or the graph; chat-only mode has no room for them
+    if (!chat && !isMobile() && document.body.classList.contains('chat-wide')) setLayout(view, true);
     tabChat.setAttribute('aria-selected', chat); tabCtx.setAttribute('aria-selected', !chat);
     chatPane.hidden = !chat; ctxPane.hidden = chat;
     // anything that shows a tab (a matrix cell, a graph node) needs the panel, so a folded panel opens again
@@ -750,41 +760,58 @@
     if (typeof hideTip === 'function') hideTip();
   }
   // a control that means "show me the matrix / the graph": on a phone that is a change of screen
-  const go = v => { if (isMobile()) setScreen(v); else showView(v); };
+  const go = v => { if (isMobile()) setScreen(v); else setLayout(v, true); };
   mnav.addEventListener('click', e => { const b = e.target.closest('[data-screen]'); if (b) setScreen(b.dataset.screen); });
   document.body.dataset.screen = screen;
   tabChat.addEventListener('click', () => showTab('chat'));
   tabCtx.addEventListener('click', () => showTab('ctx'));
 
   // ---------- views: coverage matrix (overview) and knowledge graph ----------
-  const tabMatrix = document.getElementById('tabMatrix'), tabGraph = document.getElementById('tabGraph');
+  const tabAsk = document.getElementById('tabAsk'), tabMatrix = document.getElementById('tabMatrix'), tabGraph = document.getElementById('tabGraph');
   const viewMatrix = document.getElementById('viewMatrix'), viewGraph = document.getElementById('viewGraph');
   let view = 'matrix';
-  function showView(v) {
-    if (v === view) return;
-    view = v;
-    const g = v === 'graph';
-    tabMatrix.setAttribute('aria-selected', !g); tabGraph.setAttribute('aria-selected', g);
-    viewMatrix.hidden = g; viewGraph.hidden = !g;
-    if (g) { cy.resize(); fitView(false); }
+  function syncViews() {
+    const wide = document.body.classList.contains('chat-wide');
+    [[tabAsk, wide], [tabMatrix, !wide && view === 'matrix'], [tabGraph, !wide && view === 'graph']].forEach(([t, on]) => {
+      t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
+    });
   }
-  tabMatrix.addEventListener('click', () => showView('matrix'));
-  tabGraph.addEventListener('click', () => showView('graph'));
-  [tabMatrix, tabGraph].forEach((t, i, all) => t.addEventListener('keydown', e => {
+  function showView(v) {
+    if (v !== view) {
+      view = v;
+      const g = v === 'graph';
+      viewMatrix.hidden = g; viewGraph.hidden = !g;
+      if (g) { cy.resize(); fitView(false); }
+    }
+    syncViews();
+  }
+  // the three layouts of the top bar: the chat alone, or the matrix / the graph with the chat beside it.
+  // `quiet`: the app moved there on its own, so the user's own choice stays the one that opens next time
+  function setLayout(l, quiet) {
+    if (l === 'chat') { if (!isWide()) setWide(true); }
+    else { if (isWide()) setWide(false); showView(l); }
+    syncViews();
+    if (!quiet) { uiPrefs.layout = l; saveUi(); }
+  }
+  tabAsk.addEventListener('click', () => { showTab('chat'); setLayout('chat'); });
+  tabMatrix.addEventListener('click', () => setLayout('matrix'));
+  tabGraph.addEventListener('click', () => setLayout('graph'));
+  [tabAsk, tabMatrix, tabGraph].forEach((t, i, all) => t.addEventListener('keydown', e => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    const next = all[(i + 1) % all.length]; next.focus(); next.click();
+    const next = all[(i + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length]; next.focus(); next.click();
   }));
 
   const STATUS_SHORT = { C: 'คุ้มครอง', K: 'มีเงื่อนไข', N: 'ไม่คุ้มครอง' };
   const STATUS_ICON = {
     C: '<path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     K: '<path d="M8 2.5l5.5 5.5L8 13.5 2.5 8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/>',
-    N: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
+    N: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    U: '<path d="M5.8 6.2a2.2 2.2 0 1 1 3.3 1.9c-.8.5-1.1.9-1.1 1.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="12.2" r="1" fill="currentColor"/>'
   };
   const statusIcon = s => `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${STATUS_ICON[s]}</svg>`;
   let pickedPlan = null;
   function renderMatrix() {
-    const head = D.plans.map(p => `<th scope="col"><button type="button" class="ph" data-mplan="${p.id}"><span class="pn">${esc(p.name)}</span><span class="ps">${esc(p.sub)}</span></button></th>`).join('');
+    const head = D.plans.map(p => `<th scope="col"><button type="button" class="ph" data-mplan="${p.id}"><span class="pn">${esc(p.name).replace(/ (\S+)$/, '&nbsp;$1')}</span><span class="ps">${esc(p.sub)}</span></button></th>`).join('');
     const rows = D.coverages.map(c => `<tr><th scope="row">${esc(c.name)}</th>${D.plans.map(p => {
       const g = D.grants[p.id][c.id];
       return `<td><button type="button" class="cell ${g.s}" data-mcell="${p.id}|${c.id}" aria-label="${esc(p.name)}, ${esc(c.name)}: ${STATUS[g.s]}" title="${esc(g.sum)}">${statusIcon(g.s)}<span>${STATUS_SHORT[g.s]}</span></button></td>`;
@@ -889,8 +916,15 @@
   // ---------- chat: GraphRAG over this page's graph ----------
   const msgsEl = document.getElementById('msgs'), form = document.getElementById('composer');
   const input = document.getElementById('chatIn'), sendBtn = document.getElementById('sendBtn');
-  const offNote = document.getElementById('chatOff'), qsEl = document.getElementById('qs');
+  const offNote = document.getElementById('chatOff'), srStatus = document.getElementById('srStatus'), qsEl = document.getElementById('qs');
   let sample = null, busy = null;
+  // screen readers get short status messages from one place; the streaming text itself is not a live region
+  const announce = t => { srStatus.textContent = t; };
+  // the line above the message box: why the AI cannot be used, else a passing notice
+  let offText = offNote.textContent, noteText = '';
+  const showNote = () => { offNote.textContent = offText || noteText; };
+  const setOff = t => { offText = t; showNote(); };
+  const notice = t => { noteText = t; showNote(); if (t) announce(t); };
   const history = [];
 
   D.questions.forEach(q => {
@@ -910,22 +944,48 @@
     hits.forEach((h, i) => { hitRank[h.k] = i + 1; });
   }
   function hitsHtml(r) {
-    if (!r.hits.length) return '<div class="hits"><span class="hcap">ค้นข้อความ (BM25): ไม่พบข้อความที่ตรงกับคำค้น</span></div>';
-    return `<div class="hits"><span class="hcap">ค้นข้อความ (BM25) คำค้น: ${esc(r.terms.join(', '))}</span>${r.hits.map((h, i) => {
+    if (!r.hits.length) return '<div class="hits"><span class="hcap">ไม่พบข้อความที่ตรงกับคำค้น</span></div>';
+    return `<div class="hits"><span class="hcap">ข้อที่เกี่ยวข้อง<span class="tech-on"> ค้นด้วย BM25 คำค้น: ${esc(r.terms.join(', '))}</span></span>${r.hits.map((h, i) => {
       const c = D.clauses[h.k]; const linked = (LINKS[h.k] || []).length;
-      return `<button type="button" class="hit" data-cite="${h.k}"><span class="hr">${i + 1}</span><span class="ht">${esc(D.docs[c.doc].title.replace('เงื่อนไข', ''))} ${esc(c.ref)}</span><span class="hs">${h.score.toFixed(1)}</span><span class="hl2">${linked ? 'เชื่อมกราฟ ' + linked + ' จุด' : 'ไม่อยู่ในกราฟ'}</span></button>`;
+      return `<button type="button" class="hit" data-cite="${h.k}"><span class="hr">${i + 1}</span><span class="ht">${esc(D.docs[c.doc].title.replace('เงื่อนไข', ''))} ${esc(refOf(h.k))}</span><span class="hs">${h.score.toFixed(1)}</span><span class="hl2">${linked ? 'เชื่อมกราฟ ' + linked + ' จุด' : 'ไม่อยู่ในกราฟ'}</span></button>`;
     }).join('')}</div>`;
   }
 
-  // live graph walk while the AI uses tools
-  let walk = { grants: [], el: null, facts: null, allowed: new Set() };
-  function addFact(label, st) {
-    if (!walk.facts) return;
-    if ([...walk.facts.querySelectorAll('.pill')].some(x => x.dataset.k === label)) return;
-    walk.facts.hidden = false;
-    const sp = document.createElement('span');
-    sp.className = 'pill ' + st; sp.dataset.k = label; sp.textContent = label + ': ' + STATUS[st];
-    walk.facts.querySelector('.fl').appendChild(sp);
+  // what was looked up for the answer being prepared; cells = plan x coverage pairs, with the rules' result for this case
+  const newWalk = m => ({ grants: [], cells: new Map(), compare: [], el: null, m: m || null, live: false, allowed: new Set(), prior: new Set() });
+  let walk = newWalk();
+  const cellOf = (p, c) => { const k = p + '|' + c; if (!walk.cells.has(k)) walk.cells.set(k, { p, c }); return walk.cells.get(k); };
+  // rules.js outcome -> pill colour and words. U = the facts given so far do not settle it
+  const OUTCOME = { covered: ['C', 'คุ้มครอง'], covered_with_conditions: ['K', 'คุ้มครองแบบมีเงื่อนไข'], excluded: ['N', 'ไม่คุ้มครองในกรณีนี้'],
+    not_covered: ['N', 'ไม่คุ้มครอง'], depends: ['U', 'ยังสรุปไม่ได้'] };
+  const statusOf = x => x.out ? OUTCOME[x.out] : [D.grants[x.p][x.c].s, STATUS[D.grants[x.p][x.c].s]];
+  // what the page says about coverage, next to the answer. carry = the merged question; null when the AI looked things up itself.
+  // Pairs the search only guessed from the text are context for the AI, not something the user asked, so they get no pill.
+  function factsOf(carry) {
+    let list = [...walk.cells.values()];
+    if (carry) list = list.filter(x => x.out || (carry.R.plans.includes(x.p) && carry.R.covs.includes(x.c)));
+    const at = x => D.plans.findIndex(p => p.id === x.p);
+    list.sort((x, y) => at(x) - at(y));
+    if (!list.length) list = walk.compare.flatMap(c => D.plans.map(p => ({ p: p.id, c })));
+    const ps = [...new Set(list.map(x => x.p))], cs = [...new Set(list.map(x => x.c))];
+    const items = list.map(x => { const [s, v] = statusOf(x); return { t: plan(x.p).name + ' / ' + ST.covName(x.c), s, v }; });
+    const table = ps.length > 3 || (ps.length > 1 && cs.length > 1) ? { covs: cs.map(ST.covName),
+      rows: ps.map(p => [plan(p).name, cs.map(c => { const x = list.find(y => y.p === p && y.c === c); return x ? statusOf(x) : null; })]) } : null;
+    return { cap: carry && Object.keys(carry.facts).length ? 'ผลตามเหตุการณ์ที่เล่า' : 'สถานะทั่วไปของแผน', items, table, carried: carry ? carry.carried : [] };
+  }
+  const pillHtml = f => `<span class="pill ${f.s}">${esc(f.t)}: ${esc(f.v || STATUS[f.s])}</span>`;
+  function drawFacts(m, fx) {
+    const pills = fx.table ? '' : fx.items.map(pillHtml).join('');
+    m.facts.innerHTML = (pills ? `<span class="fcap">${esc(fx.cap)}</span><div class="fl">${pills}</div>` : '')
+      + (fx.carried && fx.carried.length ? `<p class="fx-c">ใช้จากที่คุยไว้: ${esc(fx.carried.join(' · '))}</p>` : '');
+    m.facts.hidden = !m.facts.innerHTML;
+  }
+  // several plans side by side: a table from the graph's data, under the answer
+  function drawTable(m, fx) {
+    m.cmp.hidden = !fx.table;
+    if (!fx.table) return;
+    m.cmp.innerHTML = `<table><caption>${esc(fx.cap)}</caption><thead><tr><th scope="col">แผน</th>${fx.table.covs.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${
+      fx.table.rows.map(([p, cells]) => `<tr><th scope="row">${esc(p)}</th>${cells.map(x => x ? `<td><span class="cs ${x[0]}">${statusIcon(x[0])}${esc(x[1])}</span></td>` : '<td>–</td>').join('')}</tr>`).join('')}</tbody></table>`;
   }
   const allowClauses = ids => ids.forEach(k => walk.allowed.add(k));
   function walkStep(label) {
@@ -948,11 +1008,12 @@
   const UI = {
     step: walkStep,
     allow: allowClauses,
-    search(r) { if (walk.el) { const d = document.createElement('div'); d.innerHTML = hitsHtml(r); walk.el.appendChild(d.firstChild); bindCites(walk.el); } markHits(r.hits); },
+    search(r) { if (walk.el) { const d = document.createElement('div'); d.innerHTML = hitsHtml(r); walk.el.appendChild(d.firstChild); } markHits(r.hits); },
     terms(t, p) { stop(); Object.assign(state, { question: null, focus: null, plans: [p], drills: [], topic: { plan: p, id: t } }); applyGraph(); },
     overview(p) { stop(); state.question = null; state.focus = null; state.plans = [p]; state.drills = []; applyGraph(); },
-    grant(p, c, st) { walkGrant(p, c); addFact(plan(p).name + ' / ' + cov(c).name, st); },
-    compare(c) { D.plans.forEach(p => addFact(p.name + ' / ' + cov(c).name, D.grants[p.id][c].s)); }
+    grant(p, c) { walkGrant(p, c); cellOf(p, c); if (walk.live) drawFacts(walk.m, factsOf(null)); },
+    compare(c) { if (!walk.compare.includes(c)) walk.compare.push(c); },
+    outcome(p, c, r) { Object.assign(cellOf(p, c), { out: r.outcome, missing: r.missing }); }
   };
   const TOOLS = [
     { name: 'search_chunks', description: 'ค้นข้อความในเงื่อนไขกรมธรรม์ทุกข้อด้วย BM25 คืนข้อที่เกี่ยวข้องที่สุดพร้อมคะแนน และบอกว่าแต่ละข้อเชื่อมกับแผน/ความคุ้มครองใดในกราฟ ใช้เป็นขั้นแรกเสมอ',
@@ -1008,50 +1069,76 @@
   }
   let allowedNow = null, chipDoc = false;
   // when an answer cites several policies, the same ref (e.g. หมวดที่ 1 ข้อ 7.1) exists in each, so prefix the plan
-  const DOC_SHORT = { T1: 'ประเภท 1', T2: 'ประเภท 2', T3: 'ประเภท 3', T5: '2+/3+', T4: 'ประเภท 4', T4C: 'ประเภท 4 รวม พ.ร.บ.', END: 'เอกสารแนบท้าย 46/2567', EV1: 'EV1', EV2: 'EV2', EV3: 'EV3', CMI: 'พ.ร.บ.' };
+  const DOC_SHORT = { T1: 'ประเภท 1', T2: 'ประเภท 2', T3: 'ประเภท 3', T5: '2+/3+', T4: 'ประเภท 4', T4C: 'ประเภท 4 รวม พ.ร.บ.', END: 'เอกสารแนบท้าย 46/2567', EV1: 'EV ประเภท 1', EV2: 'EV ประเภท 2', EV3: 'EV ประเภท 3', CMI: 'พ.ร.บ.' };
   // documents added later (laws, registrar orders) bring their own label in sources.json "short"
-  const chipLabel = id => { const c = D.clauses[id]; return (chipDoc ? (DOC_SHORT[c.doc] || D.docs[c.doc].short || c.doc) + ' · ' : '') + c.ref; };
+  const chipLabel = id => { const c = D.clauses[id]; return (chipDoc ? (DOC_SHORT[c.doc] || D.docs[c.doc].short || c.doc) + ' · ' : '') + refOf(id).replace(/หมวดที่ /g, 'หมวด '); };
+  const BAD_CITE = `<span class="cchip bad" data-tip="อ้างถึงข้อที่ไม่อยู่ในข้อมูลที่ระบบค้นมา จึงเปิดต้นฉบับให้ไม่ได้">${icon('alert', 13)}ยืนยันแหล่งที่มาไม่ได้</span>`;
   function inline(s) {
+    // (a citation still being streamed, "[[ev1_s4", is held back until it is complete)
     return esc(s)
       .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
       .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-      .replace(/\[\[\s*([a-z0-9_]+)\s*\]\]/gi, (all, id) => D.clauses[id] && (!allowedNow || allowedNow.has(id)) ? `<button type="button" class="cchip" data-cite="${id}" title="${esc(D.docs[D.clauses[id].doc].title)}">${esc(chipLabel(id))}</button>` : '')
+      .replace(/\[\[\s*([a-z0-9_]+)\s*\]\]/gi, (all, id) => citable(id, allowedNow)
+        ? `<button type="button" class="cchip" data-cite="${id}">${esc(chipLabel(id))}</button>` : BAD_CITE)
       .replace(/\[\[[^\]]*$/, '');
   }
-  // small markdown subset: headings, bullet and numbered lists, bold, inline code
-  function bodyHtml(body) {
-    const out = []; let list = [], kind = null;
-    const flush = () => { if (list.length) { out.push(`<${kind}>` + list.map(l => `<li>${inline(l)}</li>`).join('') + `</${kind}>`); list = []; kind = null; } };
-    const push = (k, t) => { if (kind && kind !== k) flush(); kind = k; list.push(t); };
+  const citable = (id, allowed) => !!D.clauses[id] && (!allowed || allowed.has(id));
+  const citesIn = text => [...text.matchAll(/\[\[\s*([a-z0-9_]+)\s*\]\]/gi)].map(m => m[1]);
+  // small markdown subset: headings, bullet and numbered lists, tables, bold, inline code.
+  // Returned as top-level blocks, so a streamed answer redraws only the block that is still growing (patch below)
+  function blocksOf(body) {
+    const out = []; let list = [], kind = null, rows = [];
+    const cells = l => l.replace(/^\||\|$/g, '').split('|').map(c => inline(c.trim()));
+    const flush = () => {
+      if (list.length) { const items = list.map(inline); out.push({ tag: kind, items, html: `<${kind}>` + items.map(h => `<li>${h}</li>`).join('') + `</${kind}>` }); }
+      if (rows.length) {
+        const [head, ...rest] = rows.filter(l => !/^\|?[\s:|-]+\|?$/.test(l));
+        if (head) out.push({ tag: 'div', html: `<div class="ans-t"><table><thead><tr>${cells(head).map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${
+          rest.map(l => `<tr>${cells(l).map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` });
+      }
+      list = []; kind = null; rows = [];
+    };
+    const push = (k, t) => { if (rows.length || (kind && kind !== k)) flush(); kind = k; list.push(t); };
     body.split(/\n/).forEach(line => {
       const t = line.trim();
       if (/^[-•*]\s+/.test(t)) push('ul', t.replace(/^[-•*]\s+/, ''));
       else if (/^\d+[.)]\s+/.test(t)) push('ol', t.replace(/^\d+[.)]\s+/, ''));
+      else if (/^\|.*\|/.test(t)) { if (list.length) flush(); rows.push(t); }
       else if (!t || /^(-{3,}|\*{3,})$/.test(t)) flush();
-      else if (/^#{1,4}\s+/.test(t)) { flush(); out.push(`<h4>${inline(t.replace(/^#{1,4}\s+/, ''))}</h4>`); }
-      else { flush(); out.push(`<p>${inline(t)}</p>`); }
+      else if (/^#{1,4}\s+/.test(t)) { flush(); out.push({ tag: 'h4', html: `<h4>${inline(t.replace(/^#{1,4}\s+/, ''))}</h4>` }); }
+      else { flush(); out.push({ tag: 'p', html: `<p>${inline(t)}</p>` }); }
     });
     flush();
-    return out.join('');
+    return out;
   }
-  function renderAnswer(box, text, streaming, allowed) {
-    const waiting = !text || /^Thinking/i.test(text);
-    box.classList.toggle('streaming', !!streaming && !waiting);
-    if (waiting) { box.innerHTML = ''; return; }
+  // finished paragraphs keep their DOM nodes, so text selected in them stays selected while the rest streams in
+  function patch(box, next) {
+    const prev = box._b || [];
+    next.forEach((b, i) => {
+      const old = prev[i], el = box.children[i];
+      if (old && el && old.html === b.html) return;
+      if (old && el && b.items && old.tag === b.tag) {
+        b.items.forEach((h, j) => {
+          if (old.items[j] === h) return;
+          if (el.children[j]) el.children[j].innerHTML = h; else el.insertAdjacentHTML('beforeend', `<li>${h}</li>`);
+        });
+        while (el.children.length > b.items.length) el.lastElementChild.remove();
+      } else if (el) el.outerHTML = b.html;
+      else box.insertAdjacentHTML('beforeend', b.html);
+    });
+    while (box.children.length > next.length) box.lastElementChild.remove();
+    box._b = next;
+  }
+  // clauses this answer may cite: what was sent to the AI now, and in the turns it still sees
+  const okNow = { has: id => walk.allowed.has(id) || walk.prior.has(id) };
+  function renderAnswer(box, text, allowed) {
+    if (!text || /^Thinking/i.test(text)) { box.innerHTML = ''; box._b = []; return; }
     const { body } = parseAnswer(text);
-    allowedNow = allowed || walk.allowed;
-    chipDoc = new Set([...body.matchAll(/\[\[\s*([a-z0-9_]+)\s*\]\]/gi)].map(m => D.clauses[m[1]] && D.clauses[m[1]].doc).filter(Boolean)).size > 1;
-    box.innerHTML = bodyHtml(body);
+    allowedNow = allowed || okNow;
+    chipDoc = new Set(citesIn(body).filter(id => citable(id, allowedNow)).map(id => D.clauses[id].doc)).size > 1;
+    patch(box, blocksOf(body));
     allowedNow = null; chipDoc = false;
-    bindCites(box);
     scrollDown();
-  }
-  function bindCites(root) {
-    root.querySelectorAll('[data-cite]').forEach(b => { if (b.dataset.bound) return; b.dataset.bound = '1'; b.addEventListener('click', () => {
-      state.focus = { type: 'clause', id: b.dataset.cite };
-      cy.$('.sel').removeClass('sel'); cy.getElementById('k_' + b.dataset.cite).addClass('sel');
-      renderPanel(); showTab('ctx');
-    }); });
   }
   // follow new text only while the reader is at the bottom; otherwise offer a jump button
   const toBottom = document.getElementById('toBottom');
@@ -1081,6 +1168,99 @@
     trash: icon('trash'), pencil: icon('pencil'), more: icon('more'), pin: icon('pin'), unpin: icon('unpin'),
     up: icon('up_thumb', 16, 'thumb'), down: icon('down_thumb', 16, 'thumb')
   };
+  // ---------- sources: the policy wording behind an answer, opened beside the chat ----------
+  // a long clause is stored in parts (_p1, _p2 ...); the reader sees one clause and can open the parts the answer did not cite
+  const srcPanel = document.getElementById('srcPanel'), srcList = document.getElementById('srcList'), srcScrim = document.getElementById('srcScrim'), srcTitle = document.getElementById('srcTitle');
+  // one clause can serve several coverages (theft and fire share หมวดที่ 3 ข้อ 1): prefer the one the answer is about
+  const inGraph = (k, S) => {
+    const ls = (LINKS[k] || []).filter(l => l.cov), about = S || { plans: [], covs: [] };
+    return ls.find(l => about.plans.includes(l.plan) && about.covs.includes(l.cov)) || ls.find(l => about.covs.includes(l.cov)) || ls[0];
+  };
+  let srcFrom = null, srcSit = null;
+  function srcRow(b, cited, open) {
+    const k = cited[0], c = D.clauses[k], all = partsOf(k), rest = all.length - cited.length;
+    const pages = [...new Set(cited.map(x => D.clauses[x].page))].join(', ');
+    const quote = (x, cls) => `<blockquote class="${cls}">${markText(D.clauses[x].text, D.clauses[x].hl)}</blockquote>`;
+    return `<li class="sx"><button type="button" class="sx-h" aria-expanded="${open}" aria-controls="sx-${b}"><span class="sx-t"><b>${esc(refOf(k))}</b><span>${esc(D.docs[c.doc].title)} · หน้า ${esc(pages)}</span></span>${ICON.chev}</button>`
+      + `<div class="sx-b" id="sx-${b}"${open ? '' : ' hidden'}><div class="sx-q">${all.map(x => cited.includes(x) ? quote(x, 'cited') : quote(x, 'more')).join('')}</div>`
+      + (rest ? `<button type="button" class="linkbtn sx-more" aria-expanded="false">อ่านทั้งข้อ มีอีก ${rest} ส่วนที่คำตอบไม่ได้อ้าง</button>` : '')
+      + cited.filter(x => D.clauses[x].plain).map(x => `<p class="sx-p"><b>สรุป</b> ${esc(D.clauses[x].plain)}</p>`).join('')
+      + (inGraph(k) ? `<button type="button" class="linkbtn sx-graph" data-k="${k}">ดูในแผนที่ความรู้</button>` : '')
+      + `<p class="tech">Clause ${esc(cited.join(', '))} · ${esc(D.docs[c.doc].file || '')}</p></div></li>`;
+  }
+  // btn: the citation (or a row of the search steps) whose clause opens first; from: what gets the focus back
+  function openSource(btn, from, viaKeyboard) {
+    const k = btn.dataset.cite, msg = btn.closest('.ans');
+    const ids = msg ? [...new Set([...msg.querySelectorAll('.cchip[data-cite]')].map(x => x.dataset.cite))] : [k];
+    const groups = new Map(); ids.forEach(id => { const b = baseOf(id); groups.set(b, [...(groups.get(b) || []), id]); });
+    hidePeek(); hideTip();
+    srcFrom = from || btn; srcSit = (btn.closest('.m-ai') || {})._sit;
+    srcTitle.textContent = groups.size > 1 ? 'แหล่งที่มา ' + groups.size + ' ข้อ' : 'แหล่งที่มา';
+    srcList.innerHTML = [...groups].map(([b, cited]) => srcRow(b, cited, b === baseOf(k))).join('');
+    document.querySelectorAll('.cchip.on').forEach(x => x.classList.remove('on'));
+    if (btn.classList.contains('cchip')) btn.classList.add('on');
+    if (srcPanel.hidden) {
+      // in split view the panel takes the place of the history panel, which comes back afterwards
+      if (!isWide()) closeHist(false, true);
+      srcPanel.hidden = false; srcScrim.hidden = !isMobile();
+      document.body.classList.add('src-open');
+    }
+    btn.scrollIntoView({ block: 'nearest' });   // the thread may have become narrower
+    const row = srcList.querySelector('[aria-expanded="true"]');
+    row.closest('.sx').scrollIntoView({ block: 'nearest' });
+    if (viaKeyboard) row.focus({ preventScroll: true });
+  }
+  function closeSource(refocus) {
+    if (srcPanel.hidden) return;
+    srcPanel.hidden = true; srcScrim.hidden = true;
+    document.body.classList.remove('src-open');
+    document.querySelectorAll('.cchip.on').forEach(x => x.classList.remove('on'));
+    if (uiPrefs.hist && !isMobile() && !isWide()) openHist(false, true);
+    if (refocus && srcFrom && srcFrom.isConnected) srcFrom.focus({ preventScroll: true });
+    srcFrom = null;
+  }
+  msgsEl.addEventListener('click', e => { const b = e.target.closest('[data-cite]'); if (b) openSource(b, null, e.detail === 0); });
+  srcList.addEventListener('click', e => {
+    const h = e.target.closest('.sx-h'), more = e.target.closest('.sx-more'), g = e.target.closest('.sx-graph');
+    if (h) { const open = h.getAttribute('aria-expanded') !== 'true'; h.setAttribute('aria-expanded', String(open)); h.nextElementSibling.hidden = !open; }
+    else if (more) { more.closest('.sx-b').classList.add('full'); more.remove(); }
+    else if (g) {
+      const k = g.dataset.k, l = inGraph(k, srcSit), via = D.grants[l.plan][l.cov].details.find(d => D.details[d].clauses.includes(k));
+      stop(); closeSource();
+      Object.assign(state, { question: null, plans: [l.plan], drills: [[l.plan, l.cov]], focus: { type: 'clause', id: k, from: via || null } });
+      go('graph'); applyGraph(); renderPanel();
+    }
+  });
+  document.getElementById('srcClose').addEventListener('click', () => closeSource(true));
+  srcScrim.addEventListener('click', () => closeSource(true));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !srcPanel.hidden && !e.defaultPrevented) closeSource(true); });
+
+  // hovering (or tabbing to) a citation shows the passage without leaving the answer
+  const peek = document.getElementById('peek');
+  let peekT = 0, peekFor = null;
+  function showPeek(btn) {
+    const k = btn.dataset.cite, c = D.clauses[k];
+    if (!btn.isConnected || !c || !srcPanel.hidden && btn.classList.contains('on')) return;
+    peekFor = btn;
+    peek.innerHTML = `<p class="pk-s"><b>${esc(refOf(k))}</b> ${esc(D.docs[c.doc].title)} · หน้า ${esc(c.page)}</p><blockquote>${snippet(c)}</blockquote>`;
+    peek.hidden = false; btn.setAttribute('aria-describedby', 'peek');
+    const r = btn.getBoundingClientRect(), w = peek.offsetWidth, h = peek.offsetHeight;
+    const y = r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8;
+    peek.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px'; peek.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px';
+  }
+  function hidePeek() { clearTimeout(peekT); if (peekFor) peekFor.removeAttribute('aria-describedby'); peekFor = null; peek.hidden = true; }
+  document.addEventListener('pointerover', e => {
+    if (e.pointerType === 'touch') return;
+    const b = e.target.closest('.cchip[data-cite]');
+    if (b && b === peekFor || e.target.closest('#peek')) { clearTimeout(peekT); return; }   // the pointer may move into the preview
+    clearTimeout(peekT);
+    if (b) peekT = setTimeout(() => { hidePeek(); showPeek(b); }, 250);
+    else if (peekFor) peekT = setTimeout(hidePeek, 160);
+  });
+  document.addEventListener('focusin', e => { const b = e.target.closest && e.target.closest('.cchip[data-cite]'); hidePeek(); if (b && b.matches(':focus-visible')) showPeek(b); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && peekFor) { hidePeek(); e.preventDefault(); } }, true);
+  msgsEl.addEventListener('scroll', hidePeek, { passive: true });
+
   // ---------- tooltips: one styled tip for every [data-tip] control (hover after a pause, or keyboard focus) ----------
   const tipEl = document.getElementById('tip');
   let tipTimer = null, tipFor = null, tipHidAt = 0, lastPointerY = -1;
@@ -1137,24 +1317,22 @@
   function aiMsg(opts) {
     const d = document.createElement('div'); d.className = 'm-ai';
     d.innerHTML = `<div class="ai-av" aria-hidden="true">${ICON.ai}</div><div class="ai-body">`
-      + `<details class="trace${opts.live ? ' live' : ''}"><summary><span class="t-label" role="status">กำลังค้นข้อในกรมธรรม์…</span>${ICON.chev}</summary><div class="trace-in"></div></details>`
-      + '<div class="facts" hidden><span class="fcap">สถานะจากกราฟ</span><div class="fl"></div></div>'
-      + '<div class="ans"></div>'
-      + `<div class="ai-foot"><span class="src-tag">${esc(opts.note)}</span><div class="acts">`
-      + `<button type="button" class="icon-btn act-copy" aria-label="คัดลอกคำตอบ" data-tip="คัดลอก">${ICON.copy}</button>`
+      + `<details class="trace${opts.live ? ' live' : ''}"><summary><span class="t-label">กำลังค้นข้อในกรมธรรม์…</span>${ICON.chev}</summary><div class="trace-in"></div></details>`
+      + '<div class="facts" hidden></div>'
+      + '<div class="ans"></div><div class="cmp" hidden></div>'
+      + `<div class="ai-foot"><span class="src-tag">${esc(opts.note || '')}</span><div class="acts">`
+      + `<button type="button" class="icon-btn act-copy" aria-label="คัดลอกคำตอบพร้อมแหล่งที่มา" data-tip="คัดลอกพร้อมแหล่งที่มา">${ICON.copy}</button>`
       + (opts.retry ? `<button type="button" class="icon-btn act-retry" aria-label="ถามคำถามนี้ใหม่" data-tip="ถามใหม่">${ICON.retry}</button>` : '')
       + '</div></div></div>';
     msgsEl.appendChild(d); msgsEl.classList.add('has-msgs'); scrollDown(true);
     const q = s => d.querySelector(s);
-    return { el: d, body: q('.ai-body'), trace: q('.trace'), traceIn: q('.trace-in'), facts: q('.facts'), ans: q('.ans'), t0: opts.live ? Date.now() : 0 };
+    return { el: d, body: q('.ai-body'), trace: q('.trace'), traceIn: q('.trace-in'), facts: q('.facts'), ans: q('.ans'), cmp: q('.cmp'), foot: q('.ai-foot'), t0: opts.live ? Date.now() : 0 };
   }
   const traceLabel = (m, t) => { m.trace.querySelector('.t-label').textContent = t; };
   function finishTrace(m) {
     if (!m.trace.classList.contains('live') && m.trace.dataset.done) return;
-    const hits = m.traceIn.querySelectorAll('.hit').length, steps = m.traceIn.querySelectorAll('.walk > span, .gpath > li').length;
-    const parts = [];
-    if (hits) parts.push('ค้นพบ ' + hits + ' ข้อ');
-    if (steps) parts.push('เดินกราฟ ' + steps + ' ขั้น');
+    const hits = m.traceIn.querySelectorAll('.hit').length, parts = [];
+    if (hits) parts.push('ค้นเจอ ' + hits + ' ข้อที่เกี่ยวข้อง');
     m.trace.classList.remove('live'); m.trace.open = false; m.trace.dataset.done = '1';
     if (m.t0) parts.push(((Date.now() - m.t0) / 1000).toFixed(1) + ' วินาที');
     traceLabel(m, parts.length ? parts.join(' · ') : 'ขั้นตอนการค้น');
@@ -1162,12 +1340,13 @@
   }
   // copy button: icon turns into a check for a moment
   function bindCopy(btn, getText, label) {
+    const tip = btn.dataset.tip;
     btn.addEventListener('click', () => {
       if (!navigator.clipboard) return;
       navigator.clipboard.writeText(getText()).then(() => {
         hideTip();
         btn.innerHTML = ICON.check; btn.classList.add('done'); btn.setAttribute('aria-label', 'คัดลอกแล้ว'); btn.dataset.tip = 'คัดลอกแล้ว';
-        setTimeout(() => { btn.innerHTML = ICON.copy; btn.classList.remove('done'); btn.setAttribute('aria-label', label); btn.dataset.tip = 'คัดลอก'; }, 1600);
+        setTimeout(() => { btn.innerHTML = ICON.copy; btn.classList.remove('done'); btn.setAttribute('aria-label', label); btn.dataset.tip = tip; }, 1600);
       }).catch(() => {});
     });
   }
@@ -1176,15 +1355,98 @@
       const g = document.createElement('button');
       g.type = 'button'; g.className = 'icon-btn act-graph'; g.innerHTML = ICON.graph;
       g.setAttribute('aria-label', 'ดูเส้นทางคำตอบในแผนที่ความรู้'); g.dataset.tip = 'ดูเส้นทางในแผนที่';
-      g.addEventListener('click', () => { if (document.body.classList.contains('chat-wide')) setWide(false); onGraph(); if (isMobile()) setScreen('graph'); });
+      g.addEventListener('click', () => { closeSource(); if (isWide()) setLayout('graph', true); onGraph(); if (isMobile()) setScreen('graph'); });
       m.el.querySelector('.acts').prepend(g);
     }
-    bindCopy(m.el.querySelector('.act-copy'), () => m.ans.innerText.trim(), 'คัดลอกคำตอบ');
+    bindCopy(m.el.querySelector('.act-copy'), () => withRefs(m.raw || '', m.allowed), 'คัดลอกคำตอบพร้อมแหล่งที่มา');
     const rt = m.el.querySelector('.act-retry');
     if (rt) { if (onRetry) rt.addEventListener('click', onRetry); else rt.remove(); }
   }
+  // an answer as plain text with numbered sources, for the clipboard and for exported chats
+  function withRefs(text, allowed) {
+    const seen = [], num = id => { const b = baseOf(id); if (!seen.some(x => baseOf(x) === b)) seen.push(id); return seen.findIndex(x => baseOf(x) === b) + 1; };
+    const body = parseAnswer(text).body.replace(/\s*\[\[\s*([a-z0-9_]+)\s*\]\]/gi, (all, id) => citable(id, allowed) ? ' [' + num(id) + ']' : ' [ยืนยันแหล่งที่มาไม่ได้]')
+      .replace(/\*\*/g, '').replace(/^#{1,4}\s+/gm, '').trim();
+    return body + (seen.length ? '\n\nแหล่งที่มา\n' + seen.map((id, i) => `[${i + 1}] ${D.docs[D.clauses[id].doc].title} ${refOf(id)} หน้า ${D.clauses[id].page}`).join('\n') : '');
+  }
+
+  // everything under a finished answer: comparison table, unverified citations, questions back, sources, next steps.
+  // x = { fx, asks, next, sit } as saved with the turn
+  function finishAnswer(m, text, allowed, x) {
+    m.raw = text; m.allowed = allowed; m.el._sit = x.sit;
+    const ids = citesIn(parseAnswer(text).body), good = [...new Set(ids.filter(id => citable(id, allowed)).map(baseOf))], bad = ids.filter(id => !citable(id, allowed)).length;
+    if (x.fx) drawTable(m, x.fx);
+    if (bad) m.foot.insertAdjacentHTML('beforebegin', `<p class="cite-warn">${ICON.warn}<span>มี ${bad} จุดที่ยืนยันแหล่งที่มาไม่ได้ ตรวจกับกรมธรรม์ก่อนใช้ข้อความส่วนนั้น</span></p>`);
+    const tag = m.foot.querySelector('.src-tag');
+    if (good.length) {
+      tag.insertAdjacentHTML('beforebegin', `<button type="button" class="src-btn">${icon('quote', 15)}แหล่งที่มา ${good.length} ข้อ</button>`);
+      m.foot.querySelector('.src-btn').addEventListener('click', e => openSource(m.ans.querySelector('.cchip[data-cite]'), e.currentTarget, e.detail === 0));
+    } else if (!tag.textContent) tag.textContent = 'ไม่มีข้ออ้างอิงในคำตอบนี้';
+    if (x.asks && x.asks.length) drawAsks(m, x.asks);
+    if (x.next && x.next.length) drawNext(m, x.next);
+    return good.length;
+  }
+
+  // ---------- questions back: facts the rules still need, answered with a tap ----------
+  // fault_not_driver is worded as a negative in the data ("ไม่ได้เกิดจากความประมาท ... ใช่ไหม"); ask who was at fault instead
+  function asksOf(unsure) {
+    const seen = new Map();
+    walk.cells.forEach(x => (x.missing || []).slice(0, 2).forEach(q => { if (!unsure.includes(q.id) && !seen.has(q.id)) seen.set(q.id, { ...q, c: x.c }); }));
+    return [...seen.values()].slice(0, 2).map(q => {
+      const skip = ['ไม่แน่ใจ', { [q.id]: null }, 'ไม่แน่ใจ'];
+      if (q.id === 'fault_not_driver') return q.c === 'nocp'
+        ? { ask: 'เหตุครั้งนี้เกิดจากความประมาทของคนขับใช่ไหมคะ', opts: [['ใช่', { fault_not_driver: false }, 'เกิดจากความประมาทของคนขับ'], ['ไม่ใช่', { fault_not_driver: true }, 'ไม่ได้เกิดจากความประมาทของคนขับ'], skip] }
+        : { ask: 'เหตุครั้งนี้ใครเป็นฝ่ายผิดคะ', opts: [['ฝ่ายเรา', { fault_ours: true }, 'เราเป็นฝ่ายผิด'], ['คู่กรณี (รู้ตัว)', { fault_theirs: true }, 'คู่กรณีเป็นฝ่ายผิด และรู้ตัวคู่กรณี'], skip] };
+      const name = ST.short(q.name);
+      return { ask: q.ask, opts: [['ใช่', { [q.id]: true }, name + ': ใช่'], ['ไม่ใช่', { [q.id]: false }, name + ': ไม่ใช่'], ['ไม่แน่ใจ', { [q.id]: null }, name + ': ไม่แน่ใจ']] };
+    });
+  }
+  function drawAsks(m, asks) {
+    const box = document.createElement('div'); box.className = 'asks';
+    box.innerHTML = '<p class="asks-h">ตอบเพิ่มเพื่อให้สรุปผลได้</p>' + asks.map((q, i) => `<fieldset class="askq"><legend>${esc(q.ask)}</legend><div class="ask-o">${
+      q.opts.map((o, j) => `<button type="button" class="chip" data-q="${i}" data-o="${j}" aria-pressed="false">${esc(o[0])}</button>`).join('')}</div></fieldset>`).join('')
+      + (asks.length > 1 ? '<div class="fb-btns"><button type="button" class="btn primary" disabled>ส่งคำตอบ</button></div>' : '');
+    const picked = asks.map(() => null), go = box.querySelector('.btn');
+    const send = () => {
+      const got = picked.map((j, i) => j === null ? null : asks[i].opts[j]).filter(Boolean);
+      const clear = got.filter(o => Object.values(o[1])[0] !== null);
+      ask((clear.length ? clear : got.slice(0, 1)).map(o => o[2]).join(' · '), { facts: Object.assign({}, ...got.map(o => o[1])) });
+    };
+    box.addEventListener('click', e => {
+      const b = e.target.closest('.chip');
+      if (!b || busy || !sample) return;
+      const i = +b.dataset.q; picked[i] = +b.dataset.o;
+      box.querySelectorAll(`.chip[data-q="${i}"]`).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+      if (go) go.disabled = false; else send();
+    });
+    if (go) go.addEventListener('click', () => { if (!busy && sample) send(); });
+    m.foot.before(box);
+  }
+
+  // ---------- next steps under the latest answer: plainer words, and follow-ups the graph can really answer ----------
+  const SIMPLER = 'อธิบายให้ง่ายขึ้น';
+  // said = the question and the answer: what they already cover is not suggested again
+  function nextOf(carry, said) {
+    const out = [[SIMPLER, SIMPLER]], R = carry && carry.R;
+    if (!R || R.plans.length !== 1 || !R.covs.length) return out;
+    const [p] = R.plans, [c] = R.covs, g = D.grants[p][c];
+    const other = (p.startsWith('ev') ? ['ev1', 'ev2', 'ev3'] : ['p1', 'p2p', 'p3p', 'p2', 'p3']).find(x => x !== p && D.grants[x][c].s !== g.s);
+    const named = other && (/^[A-Z]/.test(plan(other).name) ? ' ' : '') + plan(other).name;
+    if (other) out.push(['ถ้าเป็น' + named + ' ล่ะ', 'แล้วถ้าเป็น' + named + ' ล่ะ']);
+    const ruled = (walk.cells.get(p + '|' + c) || {}).out, paid = g.s !== 'N' && ruled !== 'excluded' && ruled !== 'not_covered';
+    if (paid && !/ส่วนแรก/.test(said) && g.details.some(d => D.details[d].kind === 'ded')) out.push(['ต้องจ่ายส่วนแรกเองไหม', 'ต้องจ่ายค่าเสียหายส่วนแรกเองไหม']);
+    else if (paid && R.events.length && topic('claim') && !/แจ้งเคลม/.test(said)) out.push(['ต้องแจ้งเคลมอย่างไร', 'ต้องแจ้งเคลมอย่างไร']);
+    return out;
+  }
+  function drawNext(m, next) {
+    const box = document.createElement('div'); box.className = 'next'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'ถามต่อ');
+    box.innerHTML = next.map(([l], i) => `<button type="button" class="chip" data-n="${i}">${esc(l)}</button>`).join('');
+    box.addEventListener('click', e => { const b = e.target.closest('.chip'); if (b && !busy && sample) ask(next[+b.dataset.n][1]); });
+    m.body.appendChild(box);
+  }
+
   // ask again; when the turn is the latest one, replace it instead of stacking a duplicate
-  function redo(text, nodes, inHistory) {
+  function redo(text, nodes, inHistory, facts) {
     if (busy || !sample) return;
     nodes = nodes.filter(n => n && n.isConnected);
     if (nodes.length && nodes[nodes.length - 1] === msgsEl.lastElementChild) {
@@ -1195,19 +1457,19 @@
         dropLastTurn(text);
       }
     }
-    ask(text);
+    ask(text, { facts });
   }
 
   // ---------- the user's own message: copy, or edit and ask again from that point ----------
   // pos.t = index of the turn in the saved chat, pos.h = index of its entry in `history`
-  function userMsg(text, pos) {
+  function userMsg(text, pos, given) {
     const d = document.createElement('div'); d.className = 'm-user';
     d.dataset.t = pos.t; d.dataset.h = pos.h;
     d.innerHTML = `<div class="u-bub">${esc(text)}</div><div class="u-acts">`
       + `<button type="button" class="icon-btn u-copy" aria-label="คัดลอกคำถาม" data-tip="คัดลอก">${ICON.copy}</button>`
-      + `<button type="button" class="icon-btn u-edit" aria-label="แก้คำถามแล้วถามใหม่" data-tip="แก้แล้วถามใหม่">${ICON.pencil}</button></div>`;
+      + (given ? '' : `<button type="button" class="icon-btn u-edit" aria-label="แก้คำถามแล้วถามใหม่" data-tip="แก้แล้วถามใหม่">${ICON.pencil}</button>`) + '</div>';
     bindCopy(d.querySelector('.u-copy'), () => text, 'คัดลอกคำถาม');
-    d.querySelector('.u-edit').addEventListener('click', () => editUser(d, text));
+    if (!given) d.querySelector('.u-edit').addEventListener('click', () => editUser(d, text));
     msgsEl.appendChild(d); msgsEl.classList.add('has-msgs'); scrollDown(true);
     return d;
   }
@@ -1250,6 +1512,7 @@
       persist(); renderHistory(); syncTitle();
     }
     if (!msgsEl.querySelector('.m-user, .m-ai')) msgsEl.classList.remove('has-msgs');
+    syncSit();
   }
 
   // ---------- answer feedback: thumbs, and a reason form on thumbs-down; logged by the server ----------
@@ -1384,7 +1647,7 @@
       chats.unshift(cur);
     }
     cur.turns.push(turn); cur.updated = Date.now();
-    persist(); renderHistory(); syncTitle();
+    persist(); renderHistory(); syncTitle(); syncHash(); syncSit();
     autoTitle(cur);
     return turn;
   }
@@ -1436,8 +1699,46 @@
     if (!cur || !cur.turns.length || cur.turns[cur.turns.length - 1].q !== q) return;
     cur.turns.pop();
     if (!cur.turns.length) { chats = chats.filter(c => c !== cur); cur = null; }
-    persist(); renderHistory(); syncTitle();
+    persist(); renderHistory(); syncTitle(); syncSit();
   }
+
+  // ---------- an unsent question waits in this browser, one per chat ----------
+  const DRAFTS = 'graphrag.drafts.v1';
+  let drafts = {};
+  try { drafts = JSON.parse(localStorage.getItem(DRAFTS) || '{}') || {}; } catch (e) { drafts = {}; }
+  let draftT = 0;
+  const storeDrafts = () => { clearTimeout(draftT); draftT = 0; try { localStorage.setItem(DRAFTS, JSON.stringify(drafts)); } catch (e) {} };
+  function saveDraft() {
+    const k = cur ? cur.id : 'new';
+    if (input.value.trim()) drafts[k] = input.value; else delete drafts[k];
+    clearTimeout(draftT); draftT = setTimeout(storeDrafts, 300);
+  }
+  function loadDraft() { input.value = drafts[cur ? cur.id : 'new'] || ''; autosize(); syncSend(); }
+  addEventListener('pagehide', () => { if (draftT) storeDrafts(); });
+
+  // ---------- each chat has its own address (#c=id): reload, back and bookmarks return to it in this browser ----------
+  function syncHash(push) {
+    const h = cur ? '#c=' + cur.id : '';
+    if (location.hash === h) return;
+    window.history[push ? 'pushState' : 'replaceState'](null, '', location.pathname + location.search + h);
+  }
+
+  // ---------- the case being discussed: the next question is answered with it ----------
+  let sit = ST.empty();
+  // chats saved before this existed are read through once to work out where they stand
+  function situationOf(c) {
+    let S = ST.empty();
+    (c ? c.turns : []).forEach(t => {
+      if (!t.sit) {
+        const R = route(t.q);
+        if (t.k !== 'preset' && ((R.oos && !R.oos.partial) || (R.offtopic && !ST.asksAboutCase(S, R, t.q)))) t.sit = S;
+        else t.sit = ST.merge(S, R, t.q, { facts: t.given }).next;
+      }
+      S = t.sit;
+    });
+    return S;
+  }
+  function syncSit() { sit = situationOf(cur); }
   const DAY = 864e5;
   function whenLabel(t) {
     const d = new Date(t), start = new Date(); start.setHours(0, 0, 0, 0);
@@ -1497,11 +1798,12 @@
     msgsEl.classList.remove('has-msgs');
     stick = true; lastAuto = 0; toBottom.hidden = true; msgsEl.scrollTop = 0;
     history.length = 0;
+    closeSource(); notice('');
   }
   function newChat() {
     if (busy) busy.abort();
     chatGen++; cur = null;
-    resetThread(); renderHistory(); syncTitle(); closeSheet(); showTab('chat');
+    resetThread(); renderHistory(); syncTitle(); syncHash(true); syncSit(); loadDraft(); closeSheet(); showTab('chat');
     if (sample && !isMobile()) input.focus();
   }
   // rebuild a saved conversation; the model's context comes back with it so the chat can continue
@@ -1522,31 +1824,47 @@
         history.push({ role: 'user', content: t.q }, { role: 'assistant', content: t.a });
       }
     });
-    renderHistory(); syncTitle(); closeSheet(); showTab('chat');
+    renderHistory(); syncTitle(); syncHash(true); syncSit(); loadDraft(); closeSheet(); showTab('chat');
     scrollDown(true);
     // chats saved before titles were generated get a short one the first time they are opened
     autoTitle(c);
   }
   function restoreTurn(t, i) {
-    const userEl = userMsg(t.q, { t: i, h: history.length });
-    const m = aiMsg({ retry: true, note: t.note || 'สถานะและข้อที่อ้างอิงมาจากกราฟ ถ้อยคำเรียบเรียงโดย AI' });
-    m.traceIn.innerHTML = t.trace || '';
-    (t.facts || []).forEach(f => {
-      const sp = document.createElement('span'); sp.className = 'pill ' + f.s; sp.dataset.k = f.t; sp.textContent = f.t + ': ' + STATUS[f.s];
-      m.facts.querySelector('.fl').appendChild(sp); m.facts.hidden = false;
-    });
-    renderAnswer(m.ans, t.a, false, new Set(t.allowed || []));
-    m.trace.dataset.done = '1'; traceLabel(m, t.tl || 'ขั้นตอนการค้น');
+    const userEl = userMsg(t.q, { t: i, h: history.length }, t.given);
+    const m = aiMsg({ retry: true, note: t.note ? NOTE_SHOWN : '' });
+    // traces saved by earlier versions name the search method; that part now shows only with the technical details
+    m.traceIn.innerHTML = (t.trace || '').replace(/ค้นข้อความ \(BM25\) คำค้น: ([^<]*)/, 'ข้อที่เกี่ยวข้อง<span class="tech-on"> ค้นด้วย BM25 คำค้น: $1</span>');
+    // before the rules' result was shown here, a turn kept only the plan's general status
+    const fx = t.fx || { cap: 'สถานะทั่วไปของแผน', items: t.facts || [], table: null, carried: [] };
+    drawFacts(m, fx);
+    const allowed = new Set(t.allowed || []);
+    renderAnswer(m.ans, t.a, allowed);
+    m.trace.dataset.done = '1'; traceLabel(m, (t.tl || 'ขั้นตอนการค้น').replace(/ค้นพบ (\d+) ข้อ(?!ที่)/, 'ค้นเจอ $1 ข้อที่เกี่ยวข้อง').replace(/ · เดินกราฟ \d+ ขั้น/, ''));
     if (!m.traceIn.textContent.trim()) m.trace.hidden = true;
-    bindCites(m.el);
-    bindActs(m, () => redo(t.q, [userEl, m.el], true), t.path ? () => { chatTrace = t.path; traceSeq++; runQuestion(t.path); } : null);
+    finishAnswer(m, t.a, allowed, { fx, asks: t.asks, next: t.next, sit: t.sit });
+    bindActs(m, () => redo(t.q, [userEl, m.el], true, t.given), t.path ? () => { chatTrace = t.path; traceSeq++; runQuestion(t.path); } : null);
     bindFb(m, t, t.a);
   }
   function deleteChat(id) {
     chats = chats.filter(c => c.id !== id);
     persist();
-    if (cur && cur.id === id) { if (busy) busy.abort(); chatGen++; cur = null; resetThread(); }
+    delete drafts[id]; storeDrafts();
+    if (cur && cur.id === id) { if (busy) busy.abort(); chatGen++; cur = null; resetThread(); syncHash(); syncSit(); loadDraft(); }
     renderHistory(); syncTitle();
+  }
+  // one chat as a Markdown file: questions, answers and the sources each answer cites
+  function exportChat(c) {
+    const md = ['# ' + c.title, '', 'ส่งออกเมื่อ ' + new Date().toLocaleString('th-TH', { dateStyle: 'long', timeStyle: 'short' }) + ' คำตอบเรียบเรียงโดย AI อาจผิดพลาดได้ ตรวจสอบกับข้อในกรมธรรม์ที่อ้างอิงทุกครั้ง'];
+    c.turns.forEach(t => {
+      const q = t.k === 'preset' ? D.questions.find(x => x.id === t.id) : null;
+      const a = t.k === 'preset' ? (q ? presetText(q) : '') : t.a, allowed = t.k === 'preset' ? null : new Set(t.allowed || []);
+      md.push('', '## ' + t.q, '');
+      if (t.fx && t.fx.items.length) md.push(t.fx.cap + ': ' + t.fx.items.map(f => f.t + ' = ' + f.v).join(', '), '');
+      md.push(withRefs(a, allowed));
+    });
+    const url = URL.createObjectURL(new Blob([md.join('\n') + '\n'], { type: 'text/markdown;charset=utf-8' })), a = document.createElement('a');
+    a.href = url; a.download = (c.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'แชท') + '.md';
+    a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   // rename in place: the row (or the title above the thread) becomes a text field
@@ -1610,6 +1928,8 @@
     if (it.dataset.act === 'pin') {
       c.pinned = !c.pinned; persist(); renderHistory();
       const l = fromTitle ? chatTitleEl : row(); if (l) l.focus();
+    } else if (it.dataset.act === 'export') {
+      closeMenu(true); exportChat(c);
     } else if (it.dataset.act === 'rename') {
       closeMenu(); startRename(c, fromTitle ? chatTitleEl : row());
     } else if (!it.classList.contains('confirm')) {
@@ -1787,7 +2107,7 @@
 
   // ---------- answer path for the graph ----------
   function answerPaths(text) {
-    const cited = [...new Set([...text.matchAll(/\[\[\s*([a-z0-9_]+)\s*\]\]/gi)].map(m => m[1]).filter(k => D.clauses[k] && walk.allowed.has(k)))];
+    const cited = [...new Set([...text.matchAll(/\[\[\s*([a-z0-9_]+)\s*\]\]/gi)].map(m => m[1]).filter(k => citable(k, okNow)))];
     const paths = [];
     walk.grants.forEach(([p, c]) => {
       const g = D.grants[p][c];
@@ -1824,7 +2144,8 @@
     showTab('chat');
     const { userEl, m, txt } = presetTurn(q, { t: cur ? cur.turns.length : 0, h: history.length });
     history.push({ role: 'user', content: q.label }, { role: 'assistant', content: txt });
-    bindFb(m, saveTurn({ k: 'preset', id: q.id, q: q.label }), txt);
+    const R = route(q.label);
+    bindFb(m, saveTurn({ k: 'preset', id: q.id, q: q.label, sit: ST.merge(null, { ...R, plans: [...new Set(q.grants.map(g => g[0]))], covs: [...new Set(q.grants.map(g => g[1]))] }, q.label).next }), txt);
     runQuestion(q);
     // the whole answer arrives at once: start reading from the question, not the end of the answer
     msgsEl.scrollTop = userEl.offsetTop - 16;
@@ -1832,23 +2153,24 @@
   // builds the preset exchange in the thread; used for a fresh click and for restoring history
   function presetTurn(q, pos) {
     const userEl = userMsg(q.label, pos);
-    const facts = q.grants.map(([p, c]) => { const st = D.grants[p][c].s; return `<span class="pill ${st}">${esc(plan(p).name + ' / ' + cov(c).name)}: ${STATUS[st]}</span>`; }).join('');
+    const fx = { cap: 'สถานะทั่วไปของแผน', items: q.grants.map(([p, c]) => ({ t: plan(p).name + ' / ' + ST.covName(c), s: D.grants[p][c].s, v: STATUS[D.grants[p][c].s] })), table: null, carried: [] };
     const r = bm25(q.label, { docs: [...new Set(q.grants.map(g => plan(g[0]).doc))], top: 3 });
     markHits(r.hits);
-    const m = aiMsg({ note: 'คำตอบที่ตั้งไว้ล่วงหน้าจากกราฟ ได้ผลเหมือนเดิมทุกครั้ง ไม่ใช้ LLM' });
+    const m = aiMsg({ note: 'คำตอบที่เตรียมไว้ ไม่ได้ใช้ AI' });
     m.traceIn.innerHTML = `<div class="stage">ขั้นที่ 1 ค้นข้อความ</div>${hitsHtml(r)}<div class="stage">ขั้นที่ 2 เดินในกราฟจากแผนและเรื่องที่ถาม</div>${pathListHtml(q.paths)}`;
-    m.facts.querySelector('.fl').innerHTML = facts; m.facts.hidden = false;
+    drawFacts(m, fx);
     if (q.textOnly) m.ans.insertAdjacentHTML('afterend', `<div class="textonly"><b>ถ้าใช้แค่การค้นข้อความ</b>${esc(q.textOnly)}</div>`);
-    const txt = q.answer + ' ' + q.cite.map(k => '[[' + k + ']]').join(' ') + (q.contrast ? '\n\n' + q.contrast : '');
-    renderAnswer(m.ans, txt, false, new Set(q.cite));
-    finishTrace(m); bindCites(m.el); bindActs(m, null, () => runQuestion(q));
+    const txt = presetText(q), allowed = new Set(q.cite);
+    renderAnswer(m.ans, txt, allowed);
+    finishTrace(m); finishAnswer(m, txt, allowed, { sit: { plans: q.grants.map(g => g[0]), covs: q.grants.map(g => g[1]) } }); bindActs(m, null, () => runQuestion(q));
     return { userEl, m, txt };
   }
+  const presetText = q => q.answer + ' ' + q.cite.map(k => '[[' + k + ']]').join(' ') + (q.contrast ? '\n\n' + q.contrast : '');
 
   // ---------- ask ----------
   function syncSend() { sendBtn.disabled = !sample || (!busy && !input.value.trim()); }
   function setBusy(on) {
-    input.disabled = on || !sample;
+    input.disabled = !sample;
     sendBtn.classList.toggle('stop', on);
     sendBtn.setAttribute('aria-label', on ? 'หยุดตอบ' : 'ส่ง');
     sendBtn.dataset.tip = on ? 'หยุดตอบ' : 'ส่ง (Enter)';
@@ -1860,18 +2182,18 @@
     input.style.height = Math.min(input.scrollHeight, 200) + 'px';
     input.style.overflowY = input.scrollHeight > 200 ? 'auto' : 'hidden';
   }
-  input.addEventListener('input', () => { autosize(); syncSend(); });
+  input.addEventListener('input', () => { autosize(); syncSend(); saveDraft(); });
   // ---------- page-side retrieval (works on every viewer, one Claude call) ----------
   // page-side retrieval: public/js/context.js builds the context; the hooks replay each step on screen
-  function retrieve(text) {
-    const r = CX.build(text, UI);
+  function retrieve(text, carry) {
+    const r = CX.build(text, UI, { carry });
     walk.entries = r.entries;
     return r;
   }
   const RAG_RULES = [
     'คุณคือผู้ช่วยตอบคำถามความคุ้มครองประกันรถยนต์ภาคสมัครใจ ตอบจากข้อมูล JSON ที่ระบบค้นมาให้เท่านั้น ห้ามใช้ความรู้ทั่วไปหรือเงื่อนไขของบริษัทอื่น',
     'ข้อมูลมาจาก' + SOURCE_NOTE + ' ถ้าถามถึงฉบับอื่นหรือตัวเลขวงเงินในตารางกรมธรรม์ ให้บอกว่ายังไม่มีในข้อมูล',
-    'graph_facts คือสถานะจากกราฟ (เชื่อถือได้สูงสุด) comparisons คือการเทียบทุกแผน plan_overview คือภาพรวมแผน policy_terms คือเงื่อนไขทั่วไปของกรมธรรม์จากกราฟ (ส่วนลด การยกเลิก การโอนรถ ฯลฯ) รวมกติกาจากพิกัดอัตราเบี้ย (rating, discount) ซึ่งให้เปอร์เซ็นต์ได้แต่ไม่มีเบี้ยเป็นบาท ห้ามคำนวณหรือประมาณเบี้ยเป็นจำนวนเงิน text_hits คือข้อความที่ค้นเจอด้วย BM25 ซึ่งอาจไม่เกี่ยวข้องก็ได้ ถ้าขัดกัน ให้ยึด graph_facts และ policy_terms',
+    'graph_facts คือสถานะจากกราฟ (เชื่อถือได้สูงสุด) comparisons คือการเทียบทุกแผน (basis คือเงื่อนไขที่ผลของแผนนั้นอิง ให้อ้าง clause_ids ในนั้น) plan_overview คือภาพรวมแผน policy_terms คือเงื่อนไขทั่วไปของกรมธรรม์จากกราฟ (ส่วนลด การยกเลิก การโอนรถ ฯลฯ) รวมกติกาจากพิกัดอัตราเบี้ย (rating, discount) ซึ่งให้เปอร์เซ็นต์ได้แต่ไม่มีเบี้ยเป็นบาท ห้ามคำนวณหรือประมาณเบี้ยเป็นจำนวนเงิน text_hits คือข้อความที่ค้นเจอด้วย BM25 ซึ่งอาจไม่เกี่ยวข้องก็ได้ ถ้าขัดกัน ให้ยึด graph_facts และ policy_terms',
     'ถ้า policy_terms ไม่ได้ระบุแผนและถ้อยคำต่างกันตามแผน ให้บอกความต่างนั้น',
     'scenario คือเหตุการณ์หรือปัจจัยที่ระบบเข้าใจจากคำถาม (เช่น ถอยชนเสา เพื่อนยืมรถ วิ่ง Grab เสพยา ฝ่ายผิด) พร้อมเงื่อนไขที่เกี่ยวข้อง (related) definitions คือคำนิยามในกรมธรรม์ deadlines คือกำหนดเวลาและหน้าที่ recovery คือการไล่เบี้ยหรือเรียกเงินคืน ใช้ประกอบ graph_facts ถ้า needs_confirmation มีค่า แปลว่าเล่มไม่ได้เขียนไว้ตรง ๆ เป็นการตีความ ให้บอกผู้ใช้ว่าควรยืนยันกับบริษัทก่อน ห้ามตอบเป็นข้อยุติ',
     'พ.ร.บ. (plan cmi) คือประกันภาคบังคับ คุ้มครองเฉพาะชีวิตและร่างกาย ประกันภาคสมัครใจด้านชีวิตร่างกายคู่กรณีจ่ายส่วนที่เกินจาก พ.ร.บ. ตัวเลขใน พ.ร.บ. มาจากแบบกรมธรรม์ตามคำสั่งนายทะเบียนที่ 46/2567 ถ้าตอบตัวเลข ให้บอกว่าเป็นตามฉบับนี้',
@@ -1882,11 +2204,11 @@
     'evidence_paths คือเส้นทางในกราฟจากแผนไปถึงข้อในเล่ม ใช้เรียงเหตุผลของคำตอบตามเส้นทางนี้ และอ้าง clause_id ปลายทางของเส้นทางที่ใช้',
     'plan_diff คือความต่างของสองแผนที่ผู้ใช้เทียบ (เงื่อนไขที่มีแค่แผนเดียว และเงื่อนไขเดียวกันที่ถ้อยคำต่างกัน) identical คือเรื่องที่เหมือนกันทุกอย่าง ตอบความต่างจาก plan_diff ก่อน',
     'definitions_used คือคำนิยามในเล่มที่ข้อที่ส่งมาใช้ ถ้าคำตอบขึ้นกับความหมายของคำนั้น ให้อธิบายตามคำนิยามและอ้าง clause_id ของคำนิยาม',
-    'rule_eval คือผลที่ระบบประเมินเงื่อนไขจากข้อเท็จจริงที่ผู้ใช้บอก (facts_stated) ด้วยกฎที่เขียนจากเล่ม ให้ยึดผลนี้และใช้ reasoning เป็นเหตุผล outcome: covered = คุ้มครอง · covered_with_conditions = คุ้มครองแต่มีส่วนแรก วงเงิน หรือบริษัทจ่ายแล้วไล่เบี้ยคืน · excluded = เข้าข้อยกเว้น ไม่จ่าย · not_covered = แผนนี้ไม่คุ้มครองเรื่องนี้ · depends = ยังสรุปไม่ได้ ถ้า outcome เป็น depends หรือ missing_facts มีค่า ให้ตอบแบบมีเงื่อนไขสั้น ๆ (ถ้า… จะ… ถ้าไม่… จะ…) แล้วถามกลับด้วยคำถามใน missing_facts ไม่เกิน 2 ข้อ ห้ามเดาข้อเท็จจริงนั้นเอง',
+    'rule_eval คือผลที่ระบบประเมินเงื่อนไขจากข้อเท็จจริงที่ผู้ใช้บอก (facts_stated) ด้วยกฎที่เขียนจากเล่ม ให้ยึดผลนี้และใช้ reasoning เป็นเหตุผล outcome: covered = คุ้มครอง · covered_with_conditions = คุ้มครองแต่มีส่วนแรก วงเงิน หรือบริษัทจ่ายแล้วไล่เบี้ยคืน · excluded = เข้าข้อยกเว้น ไม่จ่าย · not_covered = แผนนี้ไม่คุ้มครองเรื่องนี้ · depends = ยังสรุปไม่ได้ ถ้า outcome เป็น depends หรือ missing_facts มีค่า ให้ตอบแบบมีเงื่อนไขสั้น ๆ (ถ้า… จะ… ถ้าไม่… จะ…) แล้วบอกสั้น ๆ ว่าผลขึ้นกับเรื่องอะไร หน้าจอแสดงคำถามใน missing_facts เป็นปุ่มให้ตอบใต้คำตอบอยู่แล้ว จึงไม่ต้องพิมพ์คำถามซ้ำ ห้ามเดาข้อเท็จจริงนั้นเอง',
+    'from_conversation คือสิ่งที่ผู้ใช้บอกไว้ก่อนหน้าในบทสนทนานี้ (รถ แผน เรื่อง ข้อเท็จจริง) ซึ่งระบบนำมาใช้กับคำถามล่าสุดแล้ว ให้ตอบต่อเนื่องจากข้อมูลนั้นโดยไม่ถามซ้ำ ถ้าข้อความล่าสุดขัดกับข้อมูลนี้ ให้ยึดข้อความล่าสุด',
     'scenario ที่มี matched_by = text_similarity คือเหตุการณ์ที่ระบบเดาจากความคล้ายของข้อความ ไม่ใช่คำที่ผู้ใช้พูดตรง ๆ ถ้าไม่ตรงกับที่ผู้ใช้เล่า ให้ข้ามไป',
     'omitted คือคู่ แผน / เรื่อง ที่ระบบตัดออกเพราะคำถามกว้างเกินไป ไม่ได้แปลว่าไม่มีข้อมูล ถ้ามี omitted ห้ามตอบว่าไม่มีข้อมูล ให้บอกว่าคำถามนี้เทียบเรื่องเหล่านั้นไม่ได้ในครั้งเดียว และชวนให้ถามแยก',
     'ถ้าผู้ใช้ขอเทียบหลายแผนหลายเรื่อง ให้ตอบเป็นหัวข้อตามเรื่อง ใต้แต่ละหัวข้อบอกสถานะของทุกแผนที่ถาม แผนละประโยคสั้น ๆ',
-    'ตอบภาษาไทย ถ้าถามเรื่องเดียว ให้ตอบสิ่งที่ถามในประโยคแรก ตามด้วยเหตุผลสั้น ๆ รวมไม่เกิน 3 ประโยค ไม่อธิบายนิยามหรือความคุ้มครองเรื่องอื่นที่ไม่ได้ถาม ถ้าผู้ใช้ถามหรือเล่าหลายประเด็น ให้ตอบครบทุกประเด็น ประเด็นละ 1-2 ประโยค ขึ้นต้นแต่ละประเด็นด้วยหัวข้อสั้น ๆ ใช้ภาษาที่คนไม่รู้เรื่องประกันเข้าใจ ห้ามอ้างข้อย่อยอย่าง (ข) (ค) หรือศัพท์เทคนิคโดยไม่อธิบาย ไม่ต้องเขียนบรรทัดสถานะ ระบบแสดงสถานะจากกราฟให้เอง',
     'ถ้าข้อเท็จจริงที่ผู้ใช้เล่าตรงกับเงื่อนไขชัดเจน ให้ตอบตรง ๆ ไม่ต้องใช้คำว่า "น่าจะ" ใช้คำเลี่ยงเฉพาะเมื่อข้อมูลระบุว่าเป็นการตีความ ต้องยืนยัน หรือคำตอบขึ้นกับข้อเท็จจริงที่ผู้ใช้ยังไม่ได้บอก',
     'question_type บอกรูปแบบคำถาม ใช้จัดรูปคำตอบ (มีได้หลายแบบ ให้ตอบครบทุกแบบ): covered = บอกว่าคุ้มครองหรือไม่ในประโยคแรก · amount = ให้ตัวเลขในประโยคแรก ถ้าตัวเลขขึ้นกับตารางกรมธรรม์ซึ่งไม่อยู่ในข้อมูล ให้บอกตรง ๆ ห้ามเดา · compare = แยกหัวข้อตามเรื่อง ใต้หัวข้อบอกทุกแผนที่ถาม · procedure = ตอบเป็นขั้นตอนลำดับเลข เรียงตามเวลา จาก policy_terms และ deadlines เฉพาะขั้นที่เกี่ยวกับสิ่งที่ผู้ใช้ถาม · definition = ให้ความหมายตามเล่มก่อน แล้วอธิบายเป็นภาษาง่าย · deadline = บอกกำหนดเวลาเป็นตัวเลขก่อน · recovery = บอกว่าใครเรียกเงินจากใคร เมื่อไร · rights = บอกเป็นรายการว่าผู้ใช้มีสิทธิอะไรบ้าง · narrative = ผู้ใช้เล่าเหตุการณ์ที่เกิดกับตัวเอง · recommend = ผู้ใช้ขอให้เลือกแผน',
     'out_of_scope คือส่วนของคำถามที่ไม่มีในข้อมูล (ประกันประเภทอื่น ราคาเบี้ย ให้เลือกบริษัท หรือเบอร์ติดต่อ) ให้ตอบส่วนที่เป็นเงื่อนไขประกันรถยนต์ตามปกติ แล้วบอกสั้น ๆ หนึ่งประโยคว่าส่วนนั้นไม่มีในข้อมูลตาม out_of_scope.note ห้ามเดาตัวเลขเบี้ย ห้ามแนะนำหรือจัดอันดับบริษัท ถ้า kind เป็น contact ให้บอกเฉพาะช่องทางที่อยู่ใน note ห้ามเพิ่มเบอร์ แอป หรือช่องทางอื่นจากความรู้ทั่วไป',
@@ -1915,73 +2237,86 @@
   };
   const PERMANENT = ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'];
 
-  async function ask(text) {
+  // opt.facts: the message is an answer to a question the page asked (asksOf), and this is what it settles
+  async function ask(text, opt) {
     text = text.trim();
+    const given = (opt && opt.facts) || null;
     if (!text || !sample || busy) return;
-    showTab('chat');
-    const userEl = userMsg(text, { t: cur ? cur.turns.length : 0, h: history.length });
-    const m = aiMsg({ live: true, retry: true, note: 'สถานะและข้อที่อ้างอิงมาจากกราฟ ถ้อยคำเรียบเรียงโดย AI' });
+    showTab('chat'); notice('');
+    const userEl = userMsg(text, { t: cur ? cur.turns.length : 0, h: history.length }, given);
+    const m = aiMsg({ live: true, retry: true });
     const ans = m.ans;
     m.el.classList.add('busy');
-    walk = { grants: [], el: document.createElement('div'), facts: m.facts, allowed: new Set(), m };
-    walk.el.className = 'walk';
+    walk = newWalk(m);
+    walk.el = document.createElement('div'); walk.el.className = 'walk';
     m.traceIn.appendChild(walk.el);
-    renderAnswer(ans, '', true);
+    announce('กำลังค้นข้อในกรมธรรม์');
     // remember which chat this belongs to: switching chats mid-answer must not leak into the next one
     const gen = chatGen, userEntry = { role: 'user', content: text };
     history.push(userEntry);
     // B17: a question wholly outside the data gets the standard reply at once, without calling Claude
     const pre = route(text);
-    if (pre.oos && !pre.oos.partial) { answerOutOfScope(text, D.out_of_scope.find(x => x.id === pre.oos.id), userEl, m); return; }
+    if (!given && pre.oos && !pre.oos.partial) { answerOutOfScope(text, D.out_of_scope.find(x => x.id === pre.oos.id), userEl, m); return; }
     // nothing about insurance or cars: the graph and the matrix stay exactly as they are.
     // First message of a chat -> the standard reply; mid-conversation it may be a follow-up ("อธิบายเพิ่มหน่อย"),
     // so Claude answers from the conversation alone, without a new search and without moving the graph
-    const followUp = pre.offtopic && history.some(h => h.role === 'assistant');
-    if (pre.offtopic && !followUp) { answerOutOfScope(text, OFF_TOPIC, userEl, m); return; }
+    // Two exceptions ask about the case itself: an answer given by button, and "วงเงินเท่าไหร่" with the case known
+    const offtopic = pre.offtopic && !given && !ST.asksAboutCase(sit, pre, text);
+    const followUp = offtopic && history.some(h => h.role === 'assistant');
+    if (offtopic && !followUp) { answerOutOfScope(text, OFF_TOPIC, userEl, m); return; }
     let msgs = history.slice(-8);
     while (msgs.length && msgs[0].role !== 'user') msgs = msgs.slice(1);
-    let ctx = { graph_facts: [] }, linked = false;
+    // Claude still sees the last turns, so it may cite what they were given
+    (cur ? cur.turns.slice(-4) : []).forEach(t => (t.allowed || (D.questions.find(q => q.id === t.id) || { cite: [] }).cite).forEach(k => walk.prior.add(k)));
+    let ctx = { graph_facts: [] }, linked = false, carry = null;
     if (followUp) {
-      const prev = cur && cur.turns.length ? cur.turns[cur.turns.length - 1] : null;
-      allowClauses(prev ? prev.allowed || (D.questions.find(q => q.id === prev.id) || { cite: [] }).cite : []);
-      walkStep('ข้อความนี้ไม่มีเรื่องประกันหรือรถ จึงไม่ค้นกราฟใหม่ ตอบจากบทสนทนาก่อนหน้า');
+      walkStep('ข้อความนี้ไม่มีเรื่องประกันหรือรถ จึงไม่ค้นใหม่ ตอบจากบทสนทนาก่อนหน้า');
     } else {
       showView('graph');
       markHits([]);
+      // the question, filled in with what the chat already established
+      carry = ST.merge(sit, pre, text, { facts: given });
       // retrieval happens here in the page; Claude only writes the answer (one call, no tools needed)
-      ({ ctx, linked } = retrieve(text));
+      ({ ctx, linked } = retrieve(text, carry));
+      drawFacts(m, factsOf(carry));
     }
     const agentic = !followUp && !linked && !ctx.graph_facts.length && toolsOK;
     const last = followUp
-      ? RAG_RULES + '\n\n' + FOLLOW_UP_RULE + '\n\nคำถามล่าสุดของผู้ใช้: ' + text
+      ? RAG_RULES + '\n\n' + ANSWER_STYLE + '\n\n' + FOLLOW_UP_RULE + '\n\nคำถามล่าสุดของผู้ใช้: ' + text
       : agentic
       ? PREAMBLE + '\n\nคำถามล่าสุดของผู้ใช้: ' + text
-      : RAG_RULES + '\n\nข้อมูลที่ระบบค้นมาให้ (JSON):\n' + JSON.stringify(ctx) + '\n\nคำถามล่าสุดของผู้ใช้: ' + text;
+      : RAG_RULES + '\n\nข้อมูลที่ระบบค้นมาให้ (JSON):\n' + JSON.stringify(ctx) + '\n\n' + ANSWER_STYLE + (factsOf(carry).table ? '\n' + TABLE_NOTE : '') + '\n\nคำถามล่าสุดของผู้ใช้: ' + text;
     msgs = msgs.map((m, i) => i === msgs.length - 1 ? { role: 'user', content: last } : m);
-    if (agentic) walkStep('ไม่พบแผนหรือเรื่องในคำถาม ให้ AI ค้นกราฟต่อเอง');
+    walk.live = agentic;
+    if (agentic) walkStep('ไม่พบแผนหรือเรื่องในคำถาม ให้ AI ค้นต่อเอง');
     const nHits = m.traceIn.querySelectorAll('.hit').length;
     traceLabel(m, agentic ? 'กำลังค้นในแผนที่ความรู้…' : nHits ? 'กำลังเรียบเรียงคำตอบจาก ' + nHits + ' ข้อในกรมธรรม์…' : 'กำลังเรียบเรียงคำตอบ…');
-    const again = () => redo(text, [userEl, m.el, errEl], true);
+    const again = () => redo(text, [userEl, m.el, errEl], true, given);
     let errEl = null, started = false;
+    // text arrives dozens of times a second; draw at most every 80 ms
+    let latest = '', paintT = 0;
+    const paint = () => { paintT = 0; if (gen === chatGen) renderAnswer(ans, latest); };
+    const stopPaint = () => { clearTimeout(paintT); paintT = 0; };
     const ac = new AbortController(); busy = ac; setBusy(true);
     try {
       const opts = { signal: ac.signal, cache: false, modelTier: 'default', model: curModel || undefined, onText: ({ text: t }) => {
         // the trace folds away as soon as the answer starts, like a finished thought
-        if (!started && t && !/^Thinking/i.test(t)) { started = true; finishTrace(m); }
-        renderAnswer(ans, t, true);
+        if (!started && t && !/^Thinking/i.test(t)) { started = true; finishTrace(m); announce('กำลังตอบ'); }
+        latest = t; if (!paintT) paintT = setTimeout(paint, 80);
       } };
       if (agentic) opts.tools = TOOLS;
       const res = await sample(msgs, opts);
+      stopPaint();
       if (gen !== chatGen) return;
-      renderAnswer(ans, res.text, false);
+      renderAnswer(ans, res.text);
       history.push({ role: 'assistant', content: res.text });
       const { cited, paths } = answerPaths(res.text);
       let pathQ = null;
       if (paths.length) {
         const { body } = parseAnswer(res.text);
-        const sts = [...new Set(walk.grants.map(([p, c]) => D.grants[p][c].s))];
+        const sts = [...new Map([...walk.cells.values()].map(statusOf).map(x => [x[1], x])).values()];
         traceSeq++;
-        chatTrace = { id: 'chat', label: text, verdict: sts.length === 1 ? sts[0] : 'K', verdictLabel: sts.length === 1 ? STATUS[sts[0]] : 'ต่างกันตามเรื่อง',
+        chatTrace = { id: 'chat', label: text, verdict: sts.length === 1 ? sts[0][0] : 'K', verdictLabel: sts.length === 1 ? sts[0][1] : 'ต่างกันตามเรื่อง',
           answer: body.replace(/\[\[[^\]]*\]\]/g, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(), contrast: null,
           grants: [...new Set(paths.filter(x => !String(x[0]).startsWith('en:')).map(x => x[0] + '|' + x[1]))].map(k => k.split('|')), paths, cite: cited };
         m.traceIn.insertAdjacentHTML('beforeend', '<div class="stage">เส้นทางคำตอบในกราฟ</div>' + pathListHtml(paths));
@@ -1990,60 +2325,95 @@
       }
       bindActs(m, again, pathQ ? () => { chatTrace = pathQ; traceSeq++; runQuestion(pathQ); } : null);
       finishTrace(m);
-      bindFb(m, saveTurn({ k: 'llm', q: text, a: res.text, model: res.model || curModel || undefined, allowed: [...walk.allowed], tl: m.trace.querySelector('.t-label').textContent,
-        facts: [...m.facts.querySelectorAll('.pill')].map(p => ({ t: p.dataset.k, s: ['C', 'K', 'N'].find(s => p.classList.contains(s)) })),
-        trace: m.traceIn.innerHTML, path: pathQ }), res.text);
+      const fx = followUp ? { cap: '', items: [], table: null, carried: [] } : factsOf(carry), asks = carry ? asksOf(carry.unsure) : [];
+      const next = asks.length || followUp ? [] : nextOf(carry, text + ' ' + res.text);
+      const allowed = new Set([...walk.allowed, ...cited]), about = carry ? carry.next : sit;
+      if (agentic) drawFacts(m, fx);
+      const n = finishAnswer(m, res.text, allowed, { fx, asks, next, sit: about });
+      announce(n ? 'ได้คำตอบแล้ว มีแหล่งที่มา ' + n + ' ข้อ' : 'ได้คำตอบแล้ว');
+      scrollDown();
+      bindFb(m, saveTurn({ k: 'llm', q: text, a: res.text, given: given || undefined, model: res.model || curModel || undefined, allowed: [...allowed], tl: m.trace.querySelector('.t-label').textContent,
+        facts: fx.items, fx, asks, next, sit: about, trace: m.traceIn.innerHTML, path: pathQ }), res.text);
     } catch (e) {
+      stopPaint();
       const hi = history.lastIndexOf(userEntry);
       if (hi >= 0) history.splice(hi, 1);
       if (gen !== chatGen) return;
       const code = e && e.code ? e.code : 'upstream_error';
       const permanent = PERMANENT.includes(code);
-      if (e && e.text) { renderAnswer(ans, e.text, false); bindActs(m, permanent ? null : () => redo(text, [userEl, m.el, errEl], false)); }
+      if (e && e.text) { renderAnswer(ans, e.text); m.raw = e.text; m.allowed = new Set([...walk.allowed, ...walk.prior]); bindActs(m, permanent ? null : () => redo(text, [userEl, m.el, errEl], false, given)); }
       else m.el.remove();
-      errEl = addMsg('m-err', `${ICON.warn}<div><div>${esc((ERR[code] || 'ตอบไม่สำเร็จ ลองใหม่อีกครั้ง') + ' (รหัส: ' + code + ')')}</div>${permanent ? '' : '<button type="button" class="linkbtn err-retry">ลองอีกครั้ง</button>'}</div>`);
-      errEl.setAttribute('role', 'alert');
+      // stopping is the reader's own choice, not a failure
+      const stopped = code === 'cancelled';
+      errEl = addMsg(stopped ? 'm-err quiet' : 'm-err', `${stopped ? '' : ICON.warn}<div><div>${esc((ERR[code] || 'ตอบไม่สำเร็จ ลองใหม่อีกครั้ง') + (stopped ? '' : ' (รหัส: ' + code + ')'))}</div>${permanent ? '' : '<button type="button" class="linkbtn err-retry">ลองอีกครั้ง</button>'}</div>`);
+      if (stopped) announce('หยุดการตอบแล้ว'); else errEl.setAttribute('role', 'alert');
       const rb = errEl.querySelector('.err-retry');
-      if (rb) rb.addEventListener('click', () => redo(text, [userEl, m.el, errEl], false));
-      if (permanent) { sample = null; document.body.classList.add('ai-off'); offNote.textContent = ERR[code] || 'ช่องพิมพ์ใช้ Claude ไม่ได้ในหน้าจอนี้ ปุ่มคำถามตัวอย่างยังใช้ได้'; }
+      if (rb) rb.addEventListener('click', () => redo(text, [userEl, m.el, errEl], false, given));
+      if (permanent) { sample = null; document.body.classList.add('ai-off'); setOff(ERR[code] || 'ช่องพิมพ์ใช้ Claude ไม่ได้ในหน้าจอนี้ ปุ่มคำถามตัวอย่างยังใช้ได้'); }
     } finally {
       finishTrace(m);
       m.el.classList.remove('busy');
       busy = null; setBusy(false);
-      if (sample) input.focus();
+      backToInput();
     }
   }
-  const NOTE_OOS = 'คำตอบมาตรฐานสำหรับคำถามนอกขอบเขตข้อมูล ไม่ใช้ LLM';
+  // NOTE_OOS marks these turns in saved chats and in the feedback log; NOTE_SHOWN is what the reader sees
+  const NOTE_OOS = 'คำตอบมาตรฐานสำหรับคำถามนอกขอบเขตข้อมูล ไม่ใช้ LLM', NOTE_SHOWN = 'คำตอบมาตรฐาน ไม่ได้ใช้ AI';
   const OFF_TOPIC = { id: 'off_topic', name: 'ไม่เกี่ยวกับประกันรถยนต์',
     reply: 'ดิฉันตอบได้เฉพาะเรื่องความคุ้มครองประกันรถยนต์ (ประเภท 1–5 รถยนต์ไฟฟ้า และ พ.ร.บ.) จากเงื่อนไขกรมธรรม์ค่ะ\n\nลองถามแบบนี้ได้นะคะ เช่น "ชั้น 3 ชนเสาเองคุ้มครองไหม" หรือ "เพื่อนยืมรถไปขับแล้วชน ประกันจ่ายไหม"' };
-  const FOLLOW_UP_RULE = 'ข้อความล่าสุดของผู้ใช้ไม่มีเรื่องประกันหรือรถ ระบบจึงไม่ได้ค้นข้อมูลใหม่ ถ้าเป็นการถามต่อจากคำตอบก่อนหน้า (เช่น ขออธิบายเพิ่ม ขอสรุป ขอตัวอย่าง) ให้ตอบจากบทสนทนาก่อนหน้าเท่านั้น และอ้างได้เฉพาะ clause_id ที่เคยอ้างในคำตอบก่อนหน้า ถ้าเป็นเรื่องอื่นที่ไม่เกี่ยวกับประกันรถยนต์ (ทักทาย ขอบคุณ ถามเรื่องทั่วไป) ให้ตอบสั้น ๆ อย่างสุภาพว่าดิฉันตอบได้เฉพาะเรื่องความคุ้มครองประกันรถยนต์ ไม่ต้องอ้างอิง';
+  const FOLLOW_UP_RULE = [
+    'ข้อความล่าสุดของผู้ใช้ไม่มีเรื่องประกันหรือรถ ระบบจึงไม่ได้ค้นข้อมูลใหม่ ถ้าเป็นการถามต่อจากคำตอบก่อนหน้า (เช่น ขออธิบายเพิ่ม ขอสรุป ขอตัวอย่าง) ให้ตอบจากบทสนทนาก่อนหน้าเท่านั้น และอ้างได้เฉพาะ clause_id ที่เคยอ้างในคำตอบก่อนหน้า',
+    'ถ้าขอให้อธิบายง่ายขึ้น ให้เขียนใหม่เหมือนเล่าให้ญาติที่ไม่เคยทำประกันฟัง ห้ามคัดประโยคเดิมมา ประโยคแรกบอกว่าใครจ่ายอะไร ต่อด้วยเหตุผลเป็นประโยคสั้น ๆ แปลศัพท์เป็นคำที่ใช้ในชีวิตประจำวัน เช่น ข้อยกเว้น = กรณีที่บริษัทไม่จ่าย · ค่าเสียหายส่วนแรก = เงินที่คุณต้องออกเองก่อน · ค่าสินไหมทดแทน = เงินที่ประกันจ่าย · ความรับผิดต่อบุคคลภายนอก = ความเสียหายที่คุณทำให้คนอื่น ยกตัวอย่างสั้น ๆ ได้หนึ่งตัวอย่าง',
+    'แม้เขียนให้ง่าย ต้องคงผลสรุป เงื่อนไข ข้อยกเว้น และตัวเลขจากคำตอบก่อนหน้าไว้ครบ ห้ามตัดข้อยกเว้นทิ้งเพื่อให้สั้น',
+    'ถ้าเป็นเรื่องอื่นที่ไม่เกี่ยวกับประกันรถยนต์ (ทักทาย ขอบคุณ ถามเรื่องทั่วไป) ให้ตอบสั้น ๆ อย่างสุภาพว่าดิฉันตอบได้เฉพาะเรื่องความคุ้มครองประกันรถยนต์ ไม่ต้องอ้างอิง'
+  ].join('\n');
+  // how to write the answer; placed after the data, next to the question, because a long context in between makes it easy to forget
+  const ANSWER_STYLE = [
+    'วิธีเขียนคำตอบ:',
+    'ตอบภาษาไทย ตอบสิ่งที่ถามในประโยคแรก ถ้าถามเรื่องเดียว ทั้งคำตอบไม่เกิน 3 ประโยคและไม่แบ่งหัวข้อ เลือกเฉพาะเงื่อนไขที่เปลี่ยนผลหรือจำนวนเงินของเหตุการณ์ที่ถาม เรื่องอื่นที่อยู่ในข้อมูลแต่ผู้ใช้ไม่ได้ถาม (เช่น คำนิยาม ค่าขนย้าย รถเสียหายสิ้นเชิง) ไม่ต้องเล่า',
+    'ถ้าผู้ใช้ถามหรือเล่าหลายประเด็น หรือเหตุการณ์มีทั้งความเสียหายของรถผู้ใช้และของคู่กรณี ให้ตอบครบทุกประเด็น ประเด็นละ 1-2 ประโยค ขึ้นต้นแต่ละประเด็นด้วยหัวข้อสั้น ๆ',
+    'ถ้าตัวเลขที่ผู้ใช้บอกอยู่ตรงเส้นแบ่งของช่วงในกรมธรรม์ (เช่น "3 ปีแล้ว" เมื่อช่วงแบ่งที่ 3 ปี) ให้บอกผลของทั้งสองช่วง',
+    'ใช้ภาษาที่คนไม่รู้เรื่องประกันเข้าใจ เรียกเอกสารว่า "กรมธรรม์" ห้ามใช้คำว่า เล่ม กราฟ หรือชื่อช่องใน JSON ห้ามอ้างข้อย่อยอย่าง (ข) (ค) หรือศัพท์เทคนิคโดยไม่อธิบาย ไม่ต้องเขียนบรรทัดสถานะ ระบบแสดงให้เอง',
+    'เรื่องจากคำตอบก่อนหน้าที่ไม่มีในข้อมูลรอบนี้ ห้ามให้เหตุผลหรือคำอธิบายใหม่เอง ไม่ต้องบอกว่าระบบมีหรือไม่มีข้อมูลเรื่องอะไร เว้นแต่เรื่องที่ผู้ใช้ถาม และไม่ต้องปิดท้ายด้วยการชวนถามเรื่องอื่น'
+  ].join('\n');
+  const TABLE_NOTE = 'หน้าจอแสดงตารางสถานะของทุกแผนที่เทียบไว้ใต้คำตอบอยู่แล้ว ให้สรุปใน 2-3 ประโยคว่าแผนไหนคุ้มครอง แผนไหนไม่คุ้มครอง และต่างกันเพราะอะไร พร้อมอ้างอิง ห้ามไล่ทีละแผนและห้ามทำตารางซ้ำ';
   // a question answered with a fixed reply (wholly out of scope, or not about insurance at all): no Claude call, no graph
   function answerOutOfScope(text, row, userEl, m) {
     walkStep(row === OFF_TOPIC ? 'ข้อความนี้ไม่เกี่ยวกับประกันรถยนต์' : 'คำถามนอกขอบเขตข้อมูล: ' + row.name);
-    m.el.querySelector('.src-tag').textContent = NOTE_OOS;
-    renderAnswer(m.ans, row.reply, false, new Set());
+    m.foot.querySelector('.src-tag').textContent = NOTE_SHOWN;
+    renderAnswer(m.ans, row.reply, new Set()); finishAnswer(m, row.reply, new Set(), {}); announce('ได้คำตอบแล้ว');
     history.push({ role: 'assistant', content: row.reply });
     finishTrace(m);
     m.el.classList.remove('busy');
     bindActs(m, () => redo(text, [userEl, m.el], true));
-    bindFb(m, saveTurn({ k: 'llm', q: text, a: row.reply, allowed: [], tl: m.trace.querySelector('.t-label').textContent, facts: [],
+    bindFb(m, saveTurn({ k: 'llm', q: text, a: row.reply, sit, allowed: [], tl: m.trace.querySelector('.t-label').textContent, facts: [],
       trace: m.traceIn.innerHTML, path: null, note: NOTE_OOS }), row.reply);
-    if (sample) input.focus();
+    backToInput();
   }
   form.addEventListener('submit', e => {
     e.preventDefault();
     if (busy) { busy.abort(); return; }
-    const t = input.value; input.value = ''; autosize(); ask(t);
+    if (!sample || !input.value.trim()) return;
+    const t = input.value; input.value = ''; autosize(); saveDraft(); ask(t);
   });
   input.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) form.requestSubmit(); }
   });
+  // after an answer the cursor returns to the message box, unless the reader is doing something else (or is on a phone,
+  // where it would raise the keyboard over the answer)
+  function backToInput() {
+    const sel = getSelection(), a = document.activeElement;
+    if (sample && !isMobile() && (!a || a === document.body) && (!sel || sel.isCollapsed)) input.focus({ preventScroll: true });
+  }
   document.getElementById('clearChat').addEventListener('click', newChat);
   // chat-only mode: hide the matrix/graph, history becomes a sidebar, the thread gets a centred reading column
   const expandBtn = document.getElementById('expandChat');
-  expandBtn.addEventListener('click', () => setWide(!document.body.classList.contains('chat-wide')));
+  expandBtn.addEventListener('click', () => setLayout(isWide() ? view : 'chat'));
   // chat-only mode exists only above phone width; leaving that width drops back to the normal layout
-  mqMobile.addEventListener('change', e => { if (e.matches && document.body.classList.contains('chat-wide')) setWide(false); });
+  mqMobile.addEventListener('change', e => {
+    closeSource();
+    if (e.matches) { if (isWide()) setWide(false); } else setLayout(uiPrefs.layout || 'chat', true);
+  });
   function setWide(on) {
     // chat-only mode has its own sidebar; back in split view the slide-out panel returns if it was left open
     if (on) closeHist(false, true);
@@ -2052,8 +2422,8 @@
     expandBtn.setAttribute('aria-pressed', on);
     const lbl = on ? 'ย่อแชท แสดงตารางและแผนที่ความรู้' : 'ขยายแชทเต็มจอ';
     expandBtn.setAttribute('aria-label', lbl); expandBtn.dataset.tip = lbl;
-    hideTip(); syncTitle();
-    if (!on && view === 'graph') { cy.resize(); fitView(false); }
+    hideTip(); closeSource(); syncTitle(); syncViews();
+    if (!on) { mxMore(); if (view === 'graph') { cy.resize(); fitView(false); } }
     scrollDown();
   }
 
@@ -2131,15 +2501,17 @@
   addEventListener('resize', () => { if (uiPrefs.asideW) setAsideW(uiPrefs.asideW, false); else syncGrip(); });
   if (uiPrefs.asideW) setAsideW(uiPrefs.asideW, false); else syncGrip();
   if (uiPrefs.asideOff) setAsideOff(true);
+  // the chat opens first; after that, the layout last chosen in the top bar
+  if (!isMobile()) setLayout(['chat', 'matrix', 'graph'].includes(uiPrefs.layout) ? uiPrefs.layout : 'chat', true);
 
   (window.claude && window.claude.use ? window.claude.use('sample') : Promise.resolve(null)).then(s => {
     sample = s || null;
     setupModels(sample && sample.models);
     document.body.classList.toggle('ai-off', !sample);
-    offNote.textContent = sample ? '' : 'ช่องพิมพ์ถาม AI ใช้ได้เมื่อเปิดหน้านี้ผ่าน npm start (http://localhost:5273) ปุ่มคำถามตัวอย่างใช้ได้เสมอ';
-    setBusy(false);
+    setOff(sample ? '' : 'ช่องพิมพ์ถาม AI ใช้ได้เมื่อเปิดหน้านี้ผ่าน npm start (http://localhost:5273) ปุ่มคำถามตัวอย่างใช้ได้เสมอ');
+    setBusy(false); autosize();
     if (sample && sample.limits) sample.limits().then(l => { toolsOK = !!(l && l.tools); }).catch(() => {});
-  }).catch(() => { offNote.textContent = 'เชื่อมต่อ AI ไม่สำเร็จ ปุ่มคำถามตัวอย่างยังใช้ได้'; });
+  }).catch(() => setOff('เชื่อมต่อ AI ไม่สำเร็จ ปุ่มคำถามตัวอย่างยังใช้ได้'));
 
   // ---------- graph interaction ----------
   function stop() { timers.forEach(clearTimeout); timers = []; }
@@ -2215,18 +2587,42 @@
     go('matrix');
     applyGraph({ force: true }); renderPanel();
   });
-  document.getElementById('techToggle').addEventListener('change', e => {
-    state.tech = e.target.checked; document.body.classList.toggle('techmode', state.tech);
-    relabel(); renderPanel();
+  const techToggle = document.getElementById('techToggle');
+  function setTech(on) { state.tech = on; techToggle.checked = on; document.body.classList.toggle('techmode', on); relabel(); renderPanel(); }
+  techToggle.addEventListener('change', e => { setTech(e.target.checked); uiPrefs.tech = state.tech; saveUi(); });
+  if (uiPrefs.tech) setTech(true);
+  const sizes = [...document.querySelectorAll('#textSize input')];
+  function setText(v) { document.body.dataset.text = v; sizes.forEach(x => { x.checked = x.value === v; }); autosize(); }
+  setText(sizes.some(x => x.value === uiPrefs.text) ? uiPrefs.text : 'm');
+  document.getElementById('textSize').addEventListener('change', e => { setText(e.target.value); uiPrefs.text = e.target.value; saveUi(); });
+  // clearing the history cannot be undone: it asks for a second click, and forgets the first one when the menu closes
+  const wipeBtn = document.getElementById('wipeBtn');
+  const wipeReset = () => { wipeBtn.classList.remove('confirm'); wipeBtn.querySelector('.mi-l').textContent = 'ล้างประวัติแชททั้งหมด'; };
+  document.getElementById('menuBtn').addEventListener('click', () => { wipeReset(); wipeBtn.disabled = !chats.length; });
+  wipeBtn.addEventListener('click', () => {
+    if (!wipeBtn.classList.contains('confirm')) { wipeBtn.classList.add('confirm'); wipeBtn.querySelector('.mi-l').textContent = 'กดอีกครั้งเพื่อลบ ' + chats.length + ' แชท'; return; }
+    chats = []; drafts = {}; storeDrafts(); persist(); newChat(); closePops(null, true); notice('ล้างประวัติแชทแล้ว');
   });
   document.getElementById('zIn').addEventListener('click', () => cy.animate({ zoom: { level: cy.zoom() * 1.25, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } } }, { duration: 200 }));
   document.getElementById('zOut').addEventListener('click', () => cy.animate({ zoom: { level: cy.zoom() / 1.25, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } } }, { duration: 200 }));
   document.getElementById('zFit').addEventListener('click', () => fitTo(cy.nodes(), true, 1.2));
   window.addEventListener('resize', () => { clearTimeout(window.__rt); window.__rt = setTimeout(() => { cy.resize(); fitView(false); }, 80); });
 
+  // #c=<chat id> opens a saved chat, #<question id> a sample question on the graph
   function fromHash() {
-    const q = D.questions.find(x => x.id === location.hash.slice(1));
-    if (q) { runQuestion(q); showTab('ctx'); }
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (h.startsWith('c=')) {
+      const id = h.slice(2);
+      if (cur && cur.id === id) return;
+      if (chats.some(c => c.id === id)) { openChat(id); return; }
+      if (cur) newChat();
+      window.history.replaceState(null, '', location.pathname + location.search);
+      notice('ไม่พบแชทจากลิงก์นี้ ประวัติแชทเก็บแยกในแต่ละเบราว์เซอร์');
+      return;
+    }
+    const q = D.questions.find(x => x.id === h);
+    if (q) { if (!isMobile()) setLayout('graph', true); runQuestion(q); showTab('ctx'); }
+    else if (!h && cur) newChat();
   }
   window.addEventListener('hashchange', fromHash);
 

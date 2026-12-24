@@ -34,11 +34,17 @@ and the answer cites the policy clauses it relies on, while the graph shows the 
 - A chat assistant (Claude) that answers from the graph and the policy text and cites a clause for every claim it makes.
 - Retrieval that combines the hand-reviewed graph with BM25 search over 1,417 chunks of policy wording, endorsements, laws and regulator orders.
 - A rule-based router that picks out the plan, coverage topic, event, vehicle model and question type, notes whether the car is an EV, and flags out-of-scope questions, all before any LLM call.
-- 121 exclusions, deductibles and recourse rules evaluated in code against the facts in the question. If a missing fact would change the outcome, the answer says what it depends on and asks for that fact.
-- Tests for question understanding, clause search, the context sent to Claude and the condition rules, run in Node on the browser's own code. See [Evaluation](#evaluation).
+- 121 exclusions, deductibles and recourse rules evaluated in code against the facts in the question. If a missing fact would change the outcome, the answer says what it depends on and the page asks for that fact with buttons.
+- Follow-up questions. "What about Type 3?" keeps the car and the event from earlier in the chat, and each answer names what it carried over.
+- Sources next to the answer. Hovering a citation previews the clause, and clicking it opens the full text beside the chat.
+- Tests for question understanding, follow-ups, clause search, the context sent to Claude and the condition rules, run in Node on the browser's own code. See [Evaluation](#evaluation).
 - The matrix, the graph and the preset example questions work offline. Only free-text chat needs an API key.
-- In the chat: a model picker (Haiku, Sonnet or Opus), history stored in the browser, search with `Ctrl+K`, a new chat with `Ctrl+Shift+O`, pinning, renaming, editing and resending a question, a chat panel you can drag wider or fold away, and a mobile layout.
+- In the chat: a model picker (Haiku, Sonnet or Opus), history stored in the browser, search with `Ctrl+K`, a new chat with `Ctrl+Shift+O`, pinning, renaming, editing and resending a question, drafts that survive a reload, an address for each chat, export with numbered sources, three text sizes, and a mobile layout.
 - A thumbs up or down on every answer. The server logs each rating, and a script turns the negative ones into draft test cases.
+
+<p align="center">
+  <img src="assets/chat-outcome.png" alt="A drunk-driving question answered for the case described, with the cited clause open beside the chat" width="100%">
+</p>
 
 <p align="center">
   <img src="assets/coverage-matrix.png" alt="Coverage matrix: plans by coverage topic" width="100%">
@@ -96,15 +102,16 @@ With Sonnet and Opus the server turns on server-side fallback (`fallbacks: "defa
 ## How it works
 
 1. `route.js` reads the question. It picks out plans, coverages, the vehicle and whether it is an EV, events, risk factors and the question type, and decides whether the question is in scope.
-2. `context.js` builds one JSON context for Claude. It has no DOM code, so the same file runs in the browser and in the evals. The context holds:
+2. `situation.js` fills in a follow-up. A message such as "what about Type 3?" or "I was at fault" names only what changes, so the car, the plan, the event and the facts already stated in the chat are carried over. The answer names what it carried over, and a message such as "not Type 1, it's Type 2+" or "I wasn't drunk" puts it right.
+3. `context.js` builds one JSON context for Claude. It has no DOM code, so the same file runs in the browser and in the evals. The context holds:
    - text hits from `search.js`, a BM25 index of the 1,417 chunks in which each chunk carries its clause heading and section. The query is expanded with the graph's synonyms, and a search over graph nodes finds events that the synonym lists miss. The top 5 hits come from the policy wordings of the plans in the question. Up to 3 hits from the documents that go with those plans (endorsements, laws, regulator orders) are added after them, so a short legal section that happens to share common words with the question cannot push the policy clauses out.
    - graph facts from `data.js`, following each plan to its coverages, their conditions and exclusions, and the clauses. Only the conditions the question points at are sent in full. The others are listed by name.
    - the output of `rules.js`, which evaluates those conditions on the facts the question states and names any missing fact that would change the result.
    - a condition-by-condition comparison when the question compares two plans.
    - definitions of the terms that the sent clauses rely on.
    - evidence paths from plan to coverage, condition and clause, written out before Claude starts the answer.
-3. `app.js` sends the question and the context to Claude in a single call, through `claude-local.js` and `server.mjs`, and streams the reply. When nothing in the question links to the graph, Claude gets a set of tools instead and calls them in a loop.
-4. The page shows the answer with its citations and highlights the route on the graph.
+4. `app.js` sends the question and the context to Claude in a single call, through `claude-local.js` and `server.mjs`, and streams the reply. When nothing in the question links to the graph, Claude gets a set of tools instead and calls them in a loop.
+5. The page shows the answer with its citations and highlights the route on the graph. The status above the answer is the outcome from `rules.js` when the question states facts, and the plan's general status otherwise. A fact the rules still need is asked with buttons. A citation that was not in the context is marked as unverified instead of being dropped.
 
 Retrieval runs in the page, and the app replays each step on the graph. The tool loop runs in the browser too, because every tool call also moves the graph on screen. `server.mjs` only streams requests to the Claude API, which keeps the key off the browser. The tools are:
 
@@ -133,6 +140,7 @@ public/
   js/search.js               BM25 over clause chunks and graph nodes (no DOM)
   js/context.js              Retrieval: the graph tools as pure functions, and the context for one question (no DOM)
   js/rules.js                Evaluates conditions on the facts a question states (no DOM)
+  js/situation.js            What a chat has established so far, for follow-up questions (no DOM)
   js/claude-local.js         Browser client for server.mjs
 ingest/                      Builds data.js from the PDFs, plus tests and eval sets (see ingest/README.md)
 doc/                         Source policy wordings, OIC forms cut from registrar orders (oic/), laws and regulations (law/)
@@ -179,6 +187,7 @@ Each test loads the page's own `route.js`, `search.js`, `rules.js` and `context.
 | Clause search | 146 questions in everyday language, each labelled with the clause that answers it. 125 are answered by a plan's own wording and 21 by an endorsement or a law. | Recall@5 counts the questions whose answering clause is in the top 5 results. MRR@10 averages 1/rank of the first answering clause in the top 10. For the 21, the answer counts as found when it is among the up to 8 hits the search returns. | Plan wording: Recall@5 78%, MRR@10 0.58 (plain BM25: 66%, 0.45). Endorsements and laws: 12/21 |
 | Context sent to Claude | The same 146 questions | The full text of the answering clause is in the final context, after pruning | 131/146 (plan wording 117/125, endorsements and laws 14/21) |
 | Condition rules | 65 scenarios, each a plan, a coverage and a set of facts | The rule evaluator returns the expected outcome (covered, covered with conditions, not covered, excluded or depends) and, where the scenario gives them, the expected deductible and follow-up question. For the 16 scenarios written as a question, the facts read from the question must match as well. | 65/65 |
+| Follow-up questions | 42 short conversations, written together with the code | The last message is answered with the expected plan, coverage, topic and facts, or starts no new search | 42/42 |
 | Graph consistency | The whole graph | The lint finds no place where the graph contradicts the policy text, such as a "not covered" cell that still carries a deductible | 0 errors |
 
 What changed the results (each script writes its full tables and ablations to `ingest/out/`):
@@ -196,6 +205,7 @@ npm run eval                                  # question understanding, fails on
 node ingest/eval_retrieval.mjs                # clause search per search config (--context: context sent to Claude, --paraphrase: reworded questions)
 node ingest/eval_rules.mjs --strict           # condition rules
 node ingest/lint_graph.mjs --strict           # graph consistency
+node ingest/eval_followup.mjs --strict        # follow-up questions
 ```
 
 ## Answer feedback

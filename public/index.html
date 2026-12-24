@@ -21,6 +21,7 @@
       </span>
     </div>
     <div class="views" role="tablist" aria-label="มุมมอง">
+      <button type="button" role="tab" id="tabAsk" aria-selected="false" aria-controls="chatPane">ถาม AI</button>
       <button type="button" role="tab" id="tabMatrix" aria-selected="true" aria-controls="viewMatrix">ตารางความคุ้มครอง</button>
       <button type="button" role="tab" id="tabGraph" aria-selected="false" aria-controls="viewGraph">แผนที่ความรู้</button>
     </div>
@@ -36,9 +37,17 @@
       </div>
       <div class="pop-wrap">
         <button type="button" class="icon-btn" id="menuBtn" aria-expanded="false" aria-controls="menuPop" aria-label="ตัวเลือก" data-tip="ตัวเลือก"><span data-i="more" data-s="18"></span></button>
-        <div class="popover menu" id="menuPop" hidden>
-          <label class="switch menu-item"><input type="checkbox" id="techToggle"><span class="track"></span>ชื่อทางเทคนิค</label>
-          <button class="menu-item" id="resetBtn" type="button"><span data-i="retry"></span>เริ่มใหม่ (ตารางและแผนที่)</button>
+        <div class="popover menu" id="menuPop" role="group" aria-label="ตัวเลือก" hidden>
+          <fieldset class="seg-row"><legend>ขนาดตัวอักษรในแชท</legend>
+            <div class="seg" id="textSize">
+              <label><input type="radio" name="ts" value="m" checked><span>ปกติ</span></label>
+              <label><input type="radio" name="ts" value="l"><span>ใหญ่</span></label>
+              <label><input type="radio" name="ts" value="xl"><span>ใหญ่มาก</span></label>
+            </div>
+          </fieldset>
+          <label class="switch menu-item"><input type="checkbox" id="techToggle"><span class="track"></span>แสดงรายละเอียดทางเทคนิค</label>
+          <button class="menu-item danger" id="wipeBtn" type="button"><span data-i="trash"></span><span class="mi-l">ล้างประวัติแชททั้งหมด</span></button>
+          <button class="menu-item" id="resetBtn" type="button"><span data-i="retry"></span>คืนค่าตารางและแผนที่</button>
         </div>
       </div>
     </div>
@@ -138,6 +147,7 @@
       <div class="hmenu" id="histMenu" role="menu" aria-label="ตัวเลือกของแชท" hidden>
         <button type="button" role="menuitem" class="menu-item" data-act="pin"><span data-i="pin"></span><span class="mi-l">ปักหมุด</span></button>
         <button type="button" role="menuitem" class="menu-item" data-act="rename"><span data-i="pencil"></span><span class="mi-l">เปลี่ยนชื่อ</span></button>
+        <button type="button" role="menuitem" class="menu-item" data-act="export"><span data-i="download"></span><span class="mi-l">ส่งออกพร้อมแหล่งที่มา</span></button>
         <button type="button" role="menuitem" class="menu-item danger" data-act="delete"><span data-i="trash"></span><span class="mi-l">ลบ</span></button>
       </div>
       <div class="tip" id="tip" role="tooltip" hidden></div>
@@ -154,7 +164,8 @@
         </div>
       </div>
       <section class="chat" id="chatPane" role="tabpanel" aria-labelledby="tabChat">
-        <div class="msgs" id="msgs" aria-live="polite">
+        <p class="sr" id="srStatus" role="status"></p>
+        <div class="msgs" id="msgs">
           <div class="intro">
             <div class="intro-head">
               <svg class="intro-mark" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l7.5 3v6c0 4.6-3.2 8.4-7.5 10-4.3-1.6-7.5-5.4-7.5-10v-6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.5 12l2.4 2.4 4.6-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -182,6 +193,19 @@
         </div>
       </section>
       <section class="ctx" id="ctxPane" role="tabpanel" aria-labelledby="tabCtx" hidden><div id="ctx" aria-live="polite"></div></section>
+      <!-- the policy wording behind an answer, beside the chat (split view, chat-only mode) or as a sheet from below (phones) -->
+      <div class="src-scrim" id="srcScrim" hidden></div>
+      <section class="src" id="srcPanel" aria-labelledby="srcTitle" hidden>
+        <div class="src-head">
+          <h2 id="srcTitle">แหล่งที่มา</h2>
+          <button type="button" class="icon-btn" id="srcClose" aria-label="ปิดแหล่งที่มา" data-tip="ปิด (Esc)" data-tip-side="left"><span data-i="x" data-s="18"></span></button>
+        </div>
+        <div class="src-body">
+          <ul class="src-list" id="srcList"></ul>
+          <p class="src-note">ถ้อยคำในคำตอบเรียบเรียงโดย AI ส่วนข้อความด้านบนดึงจาก PDF อัตโนมัติ ก่อนใช้งานจริงควรตรวจทานกับต้นฉบับ</p>
+        </div>
+      </section>
+      <div class="peek" id="peek" role="tooltip" hidden></div>
     </aside>
   </main>
 
@@ -200,6 +224,7 @@
 <script src="js/search.js"></script>
 <script src="js/rules.js"></script>
 <script src="js/context.js"></script>
+<script src="js/situation.js"></script>
 <script src="js/claude-local.js"></script>
 <script src="js/app.js"></script>
 </body>
