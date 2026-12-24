@@ -30,6 +30,7 @@ node ingest/eval_retrieval.mjs --paraphrase  # M2: router labels on reworded que
 node ingest/eval_rules.mjs --strict          # M3: rule evaluator on fact scenarios
 node ingest/eval_followup.mjs --strict       # follow-up questions: what carries over from earlier turns
 node ingest/eval_check.mjs --strict          # answer checker on real answers, and on copies broken on purpose
+node ingest/eval_answer.mjs --strict         # gold answers for whole-answer grading: the set and its grader (no API call)
 node ingest/lint_graph.mjs --strict          # semantic lint of the graph → out/lint.md
 ```
 
@@ -63,7 +64,8 @@ Everything under `ingest/out/` is generated and is not committed.
 | `check_bm25.mjs` | Runs the page's BM25 (`public/js/search.js`) on the example questions, to check the "text search only" comparisons |
 | `gap_report.mjs` | Lists policy clauses that no graph node cites yet |
 | `eval/check.json`, `eval_check.mjs` | Answers Claude wrote, with what a reader found wrong in them → does the page's `check.js` flag it, and nothing else |
-| `chat_replay.mjs` | Plays a conversation through the page's own code without a browser; shared by `eval_followup.mjs` and `eval_check.mjs` |
+| `eval/answers.json`, `eval_answer.mjs` | 49 questions with a gold answer written from the policy text, the points an answer must contain and the clauses it must cite. The script checks that every gold answer passes its own grading, that broken copies do not, and lists where the gold and the page's rules disagree. Every gold carries its sources: `official` (order and PDF page), `refs` (other sources where the wording alone does not settle it) and `strength` |
+| `chat_replay.mjs` | Plays a conversation through the page's own code without a browser; shared by `eval_followup.mjs`, `eval_check.mjs` and `eval_answer.mjs` |
 | `check_report.mjs` | Summarises what the answer checker logged while the app was used |
 | `feedback_report.mjs` | Summarises answer feedback and drafts eval cases from 👎 |
 
