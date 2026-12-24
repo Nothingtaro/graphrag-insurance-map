@@ -21,7 +21,7 @@
   const RT = makeRouter(D), SX = makeSearch(D);
   const RL = makeRules(D), CX = makeContext(D, { router: RT, search: SX, rules: RL });
   // what the chat has established so far (car, plan, what happened, facts): fills in follow-up questions
-  const ST = makeSituation(D, RL);
+  const ST = makeSituation(D, RL), CK = makeChecker(D, RL);
   // reverse index: clause -> where it is used in the graph
   const LINKS = CX.LINKS;
   const hitRank = {};
@@ -2309,6 +2309,10 @@
       stopPaint();
       if (gen !== chatGen) return;
       renderAnswer(ans, res.text);
+      const says = role => history.filter(h => h.role === role).map(h => h.content);
+      const q = carry ? { plans: carry.R.plans, covs: carry.R.covs, facts: carry.facts } : { plans: sit.plans, covs: sit.covs, facts: sit.facts };
+      // an answer the AI looked up itself has no evidence bundle to compare with
+      const checked = agentic ? null : checkAnswer({ text: res.text, ctx: followUp ? null : ctx, ...q, ok: okNow, asked: says('user'), prior: says('assistant') });
       history.push({ role: 'assistant', content: res.text });
       const { cited, paths } = answerPaths(res.text);
       let pathQ = null;
@@ -2334,6 +2338,7 @@
       scrollDown();
       bindFb(m, saveTurn({ k: 'llm', q: text, a: res.text, given: given || undefined, model: res.model || curModel || undefined, allowed: [...allowed], tl: m.trace.querySelector('.t-label').textContent,
         facts: fx.items, fx, asks, next, sit: about, trace: m.traceIn.innerHTML, path: pathQ }), res.text);
+      logCheck(checked, q, res.model);
     } catch (e) {
       stopPaint();
       const hi = history.lastIndexOf(userEntry);
@@ -2361,6 +2366,17 @@
   const NOTE_OOS = 'คำตอบมาตรฐานสำหรับคำถามนอกขอบเขตข้อมูล ไม่ใช้ LLM', NOTE_SHOWN = 'คำตอบมาตรฐาน ไม่ได้ใช้ AI';
   const OFF_TOPIC = { id: 'off_topic', name: 'ไม่เกี่ยวกับประกันรถยนต์',
     reply: 'ดิฉันตอบได้เฉพาะเรื่องความคุ้มครองประกันรถยนต์ (ประเภท 1–5 รถยนต์ไฟฟ้า และ พ.ร.บ.) จากเงื่อนไขกรมธรรม์ค่ะ\n\nลองถามแบบนี้ได้นะคะ เช่น "ชั้น 3 ชนเสาเองคุ้มครองไหม" หรือ "เพื่อนยืมรถไปขับแล้วชน ประกันจ่ายไหม"' };
+  // ---------- checking the finished answer against its evidence and the rules (check.js). Logged only, not shown ----------
+  function checkAnswer(a) {
+    try { return CK.check(a); } catch (e) { console.warn('check', e); return null; }   // never in the way of the answer
+  }
+  // The log says what was found and in which chat, not what was asked or answered: the chats stay in this browser
+  function logCheck(res, q, model) {
+    if (!cur) return;
+    fetch('/api/checks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: cur.id, turn: cur.turns.length,
+      model: model || null, plans: q.plans, covs: q.covs, skipped: !res, flags: res ? res.flags : [], cited: res ? res.cited : 0, numbers: res ? res.numbers : 0 }) }).catch(() => {});
+  }
+
   const FOLLOW_UP_RULE = [
     'ข้อความล่าสุดของผู้ใช้ไม่มีเรื่องประกันหรือรถ ระบบจึงไม่ได้ค้นข้อมูลใหม่ ถ้าเป็นการถามต่อจากคำตอบก่อนหน้า (เช่น ขออธิบายเพิ่ม ขอสรุป ขอตัวอย่าง) ให้ตอบจากบทสนทนาก่อนหน้าเท่านั้น และอ้างได้เฉพาะ clause_id ที่เคยอ้างในคำตอบก่อนหน้า',
     'ถ้าขอให้อธิบายง่ายขึ้น ให้เขียนใหม่เหมือนเล่าให้ญาติที่ไม่เคยทำประกันฟัง ห้ามคัดประโยคเดิมมา ประโยคแรกบอกว่าใครจ่ายอะไร ต่อด้วยเหตุผลเป็นประโยคสั้น ๆ แปลศัพท์เป็นคำที่ใช้ในชีวิตประจำวัน เช่น ข้อยกเว้น = กรณีที่บริษัทไม่จ่าย · ค่าเสียหายส่วนแรก = เงินที่คุณต้องออกเองก่อน · ค่าสินไหมทดแทน = เงินที่ประกันจ่าย · ความรับผิดต่อบุคคลภายนอก = ความเสียหายที่คุณทำให้คนอื่น ยกตัวอย่างสั้น ๆ ได้หนึ่งตัวอย่าง',

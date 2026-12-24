@@ -23,6 +23,7 @@ and the answer cites the policy clauses it relies on, while the graph shows the 
 - [Data pipeline](#data-pipeline)
 - [Evaluation](#evaluation)
 - [Answer feedback](#answer-feedback)
+- [Answer checks](#answer-checks)
 - [Limitations](#limitations)
 - [License](#license)
 - [Disclaimer](#disclaimer)
@@ -96,6 +97,7 @@ Settings are environment variables, read from `.env`.
 | `GRAPHRAG_EFFORT` | `medium` | Reasoning effort |
 | `PORT` | `5273` | Server port. The server binds to loopback only, `127.0.0.1` and `::1`. |
 | `GRAPHRAG_FEEDBACK_LOG` | `feedback/feedback.jsonl` | File that answer ratings are appended to |
+| `GRAPHRAG_CHECK_LOG` | `feedback/checks.jsonl` | File that the results of the [answer checks](#answer-checks) are appended to |
 
 With Sonnet and Opus the server turns on server-side fallback (`fallbacks: "default"`), so if the model declines a request, the API retries it on another model within the same call. Haiku 5.5 does not support fallback. A request it declines stays declined, and the chat asks you to rephrase.
 
@@ -112,6 +114,7 @@ With Sonnet and Opus the server turns on server-side fallback (`fallbacks: "defa
    - evidence paths from plan to coverage, condition and clause, written out before Claude starts the answer.
 4. `app.js` sends the question and the context to Claude in a single call, through `claude-local.js` and `server.mjs`, and streams the reply. When nothing in the question links to the graph, Claude gets a set of tools instead and calls them in a loop.
 5. The page shows the answer with its citations and highlights the route on the graph. The status above the answer is the outcome from `rules.js` when the question states facts, and the plan's general status otherwise. A fact the rules still need is asked with buttons. A citation that was not in the context is marked as unverified instead of being dropped.
+6. `check.js` compares the finished answer with its evidence and with `rules.js`. The result is only logged. See [Answer checks](#answer-checks).
 
 Retrieval runs in the page, and the app replays each step on the graph. The tool loop runs in the browser too, because every tool call also moves the graph on screen. `server.mjs` only streams requests to the Claude API, which keeps the key off the browser. The tools are:
 
@@ -128,7 +131,7 @@ Retrieval runs in the page, and the app replays each step on the graph. The tool
 ## Project structure
 
 ```
-server.mjs                   Node server: serves public/, proxies POST /api/messages, logs POST /api/feedback
+server.mjs                   Node server: serves public/, proxies POST /api/messages, logs POST /api/feedback and /api/checks
 public/
   index.html                 Page markup
   css/                       App styles and font declarations
@@ -141,6 +144,7 @@ public/
   js/context.js              Retrieval: the graph tools as pure functions, and the context for one question (no DOM)
   js/rules.js                Evaluates conditions on the facts a question states (no DOM)
   js/situation.js            What a chat has established so far, for follow-up questions (no DOM)
+  js/check.js                Checks a finished answer against its evidence and the rules (no DOM)
   js/claude-local.js         Browser client for server.mjs
 ingest/                      Builds data.js from the PDFs, plus tests and eval sets (see ingest/README.md)
 doc/                         Source policy wordings, OIC forms cut from registrar orders (oic/), laws and regulations (law/)
@@ -188,6 +192,7 @@ Each test loads the page's own `route.js`, `search.js`, `rules.js` and `context.
 | Context sent to Claude | The same 146 questions | The full text of the answering clause is in the final context, after pruning | 131/146 (plan wording 117/125, endorsements and laws 14/21) |
 | Condition rules | 65 scenarios, each a plan, a coverage and a set of facts | The rule evaluator returns the expected outcome (covered, covered with conditions, not covered, excluded or depends) and, where the scenario gives them, the expected deductible and follow-up question. For the 16 scenarios written as a question, the facts read from the question must match as well. | 65/65 |
 | Follow-up questions | 42 short conversations, written together with the code | The last message is answered with the expected plan, coverage, topic and facts, or starts no new search | 42/42 |
+| Answer checks | 17 answers Claude wrote, labelled by reading them against the policies, and 131 copies of the good ones with one thing broken on purpose | The checker flags what is wrong and stays quiet on the rest | Real answers: 2 of 2 faulty ones flagged, 0 false alarms. Broken copies: 123/131 |
 | Graph consistency | The whole graph | The lint finds no place where the graph contradicts the policy text, such as a "not covered" cell that still carries a deductible | 0 errors |
 
 What changed the results (each script writes its full tables and ablations to `ingest/out/`):
@@ -206,6 +211,7 @@ node ingest/eval_retrieval.mjs                # clause search per search config 
 node ingest/eval_rules.mjs --strict           # condition rules
 node ingest/lint_graph.mjs --strict           # graph consistency
 node ingest/eval_followup.mjs --strict        # follow-up questions
+node ingest/eval_check.mjs --strict           # answer checks
 ```
 
 ## Answer feedback
@@ -215,6 +221,23 @@ Every answer has a thumbs up and a thumbs down button, and a thumbs down can inc
 ```bash
 node ingest/feedback_report.mjs             # writes a summary to ingest/out/feedback.md
 node ingest/feedback_report.mjs --to-eval   # turns thumbs-down answers into draft eval cases in ingest/eval/candidates.json
+```
+
+## Answer checks
+
+After Claude finishes, `check.js` looks for things that plain code can compare. It makes no model call and takes about a millisecond.
+
+- A citation that was not in the evidence, that has only a heading, or that comes from another plan's policy (the general Type 1 wording cited for an electric car).
+- A number that is not in the evidence, or not in the clauses the answer cites.
+- "Covered" where the rules say it is not, the reverse, or a firm answer where the result still depends on a fact nobody stated.
+- A deductible that the rules do not give for the case described.
+
+It cannot judge the reasoning, or notice a number swapped for another one from the same clause, such as two rows of the battery table. The 17 test answers were read while the checks were being written, so 0 false alarms is not an independent measurement.
+
+Nothing is shown in the chat yet. The server appends the findings to `feedback/checks.jsonl` without the question or the answer, and the report links back to the chat in your browser.
+
+```bash
+node ingest/check_report.mjs                # writes a summary to ingest/out/checks.md
 ```
 
 ## Limitations

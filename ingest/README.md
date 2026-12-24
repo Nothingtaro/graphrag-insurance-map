@@ -29,6 +29,7 @@ node ingest/eval_retrieval.mjs --context     # M1 end to end: gold clause in the
 node ingest/eval_retrieval.mjs --paraphrase  # M2: router labels on reworded questions, and node search (B1)
 node ingest/eval_rules.mjs --strict          # M3: rule evaluator on fact scenarios
 node ingest/eval_followup.mjs --strict       # follow-up questions: what carries over from earlier turns
+node ingest/eval_check.mjs --strict          # answer checker on real answers, and on copies broken on purpose
 node ingest/lint_graph.mjs --strict          # semantic lint of the graph → out/lint.md
 ```
 
@@ -61,6 +62,9 @@ Everything under `ingest/out/` is generated and is not committed.
 | `draft_gaps.mjs` | E2: asks Claude to draft nodes for uncited clauses, verifies every quote against the text, writes a review sheet; never edits the graph |
 | `check_bm25.mjs` | Runs the page's BM25 (`public/js/search.js`) on the example questions, to check the "text search only" comparisons |
 | `gap_report.mjs` | Lists policy clauses that no graph node cites yet |
+| `eval/check.json`, `eval_check.mjs` | Answers Claude wrote, with what a reader found wrong in them → does the page's `check.js` flag it, and nothing else |
+| `chat_replay.mjs` | Plays a conversation through the page's own code without a browser; shared by `eval_followup.mjs` and `eval_check.mjs` |
+| `check_report.mjs` | Summarises what the answer checker logged while the app was used |
 | `feedback_report.mjs` | Summarises answer feedback and drafts eval cases from 👎 |
 
 ### Outputs (`out/`, generated)

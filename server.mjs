@@ -117,7 +117,6 @@ async function handleMessages(req, res) {
 // The log is append-only: a changed or withdrawn rating is a new line with the same fb_id; readers keep the last one
 // (ingest/feedback_report.mjs). Fields are checked and capped so a bad client cannot write junk or huge lines.
 const FEEDBACK_LOG = process.env.GRAPHRAG_FEEDBACK_LOG || path.join(here, 'feedback', 'feedback.jsonl');
-const FEEDBACK_DIR = path.dirname(FEEDBACK_LOG);
 const FB_REASONS = new Set(['wrong_fact', 'off_topic', 'bad_cite', 'incomplete', 'unclear', 'other']);
 const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
 const smallJson = (v, n) => { try { const s = JSON.stringify(v ?? null); return s.length <= n ? v ?? null : null; } catch { return null; } };
@@ -137,24 +136,45 @@ function cleanFeedback(b) {
     data_built: str(b.data_built, 20) || null, client_ts: str(b.client_ts, 40) || null
   };
 }
-async function handleFeedback(req, res) {
+// one cleaned record per request, appended as a JSON line
+async function handleLog(req, res, clean, log) {
   let body;
   try { body = await readJson(req); } catch { res.writeHead(400).end(); return; }
-  const rec = cleanFeedback(body);
+  const rec = clean(body);
   if (!rec) { res.writeHead(400, { 'content-type': 'application/json' }).end('{"ok":false}'); return; }
   try {
-    await fs.promises.mkdir(FEEDBACK_DIR, { recursive: true });
-    await fs.promises.appendFile(FEEDBACK_LOG, JSON.stringify(rec) + '\n', 'utf8');
+    await fs.promises.mkdir(path.dirname(log), { recursive: true });
+    await fs.promises.appendFile(log, JSON.stringify(rec) + '\n', 'utf8');
   } catch (e) {
-    console.error('[feedback]', e.message);
+    console.error('[log]', path.basename(log), e.message);
     res.writeHead(500).end(); return;
   }
   res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
 }
 
+// POST /api/checks  what check.js found in one answer  ->  appended to feedback/checks.jsonl
+// Findings only: the page does not send the question or the answer, and any other field is dropped here.
+const CHECK_LOG = process.env.GRAPHRAG_CHECK_LOG || path.join(here, 'feedback', 'checks.jsonl');
+const ids = v => Array.isArray(v) ? v.filter(x => typeof x === 'string' && /^[a-z0-9_]{1,40}$/.test(x)).slice(0, 20) : [];
+const count = v => Number.isInteger(v) && v >= 0 && v < 1e4 ? v : 0;
+function cleanCheck(b) {
+  if (!b || typeof b !== 'object' || !Array.isArray(b.flags)) return null;
+  return {
+    ts: new Date().toISOString(), chat_id: /^[a-z0-9]{4,40}$/i.test(b.chat_id || '') ? b.chat_id : null, turn: count(b.turn),
+    model: /^[a-z0-9.-]{1,60}$/.test(b.model || '') ? b.model : null, plans: ids(b.plans), covs: ids(b.covs), skipped: b.skipped === true,
+    cited: count(b.cited), numbers: count(b.numbers),
+    flags: b.flags.slice(0, 40).filter(f => f && /^[a-z_]{1,30}$/.test(f.kind || ''))
+      .map(f => ({ kind: f.kind, level: f.level === 'high' ? 'high' : 'low', about: str(f.about, 80), note: str(f.note, 200) }))
+  };
+}
+
 function app(req, res) {
+  if (req.url === '/api/checks' && req.method === 'POST') {
+    handleLog(req, res, cleanCheck, CHECK_LOG).catch(e => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); });
+    return;
+  }
   if (req.url === '/api/feedback' && req.method === 'POST') {
-    handleFeedback(req, res).catch(e => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); });
+    handleLog(req, res, cleanFeedback, FEEDBACK_LOG).catch(e => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); });
   } else if (req.url === '/api/health' && req.method === 'GET') {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, model: MODEL, models: MODELS }));
   } else if (req.url === '/api/messages' && req.method === 'POST') {
