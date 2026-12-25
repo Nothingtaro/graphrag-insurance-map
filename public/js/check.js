@@ -162,9 +162,11 @@ function makeChecker(D, rules) {
     if (evals.length && Object.keys(facts || {}).length) {
       const amounts = evals.flatMap(x => x.r.deductibles.flatMap(d => [d.amount, d.amount / d.times]));
       const fine = new Set([...amounts, ...evals.map(x => x.r.deductibles.reduce((s, d) => s + d.amount, 0))]);
+      const cleared = new Set(evals.flatMap(x => x.r.cleared.map(d => d.amount)));
       const s = plain(String(text || '').replace(CITE, ' '));
       for (const m of s.matchAll(/ส่วนแรก[^\d\n]{0,30}(\d+)\s*บาท|(\d+)\s*บาทแรก/g)) {
         const v = +(m[1] || m[2]), line = s.slice(s.lastIndexOf('\n', m.index) + 1, m.index);
+        if (cleared.has(v) && /ไม่(ต้อง|มี|เสีย)[^\n]{0,25}$/.test(line + m[0].split(/\d/)[0])) continue;   // "ไม่ต้องจ่าย 1,000 บาทแรก"
         if (!fine.has(v) && !mine.has(v + 'บาท') && !COND.test(line.slice(-60))) add('deductible', 'high', v.toLocaleString('en-US') + ' บาท', 'ส่วนแรกจำนวนนี้ไม่ตรงกับผลของกฎสำหรับเหตุการณ์นี้');
       }
     }

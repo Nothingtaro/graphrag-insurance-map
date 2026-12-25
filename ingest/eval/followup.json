@@ -40,5 +40,7 @@
   {"id":"fu-39","turns":["BYD Atto 3 ชั้น 1 ไฟไหม้จ่ายไหม","รถผมไม่ใช่รถไฟฟ้า"],"plans":["p1"],"covs":["fire"]},
   {"id":"fu-40","turns":["BYD Atto 3 ชั้น 1 ไฟไหม้จ่ายไหม","รถผมเป็นรถน้ำมันครับ"],"plans":["p1"],"covs":["fire"]},
   {"id":"fu-41","turns":["ชั้น 1 รถหายจ่ายไหม","แล้วทุกแผนล่ะ"],"plans":[],"covs":["theft"]},
-  {"id":"fu-42","turns":["ชั้น 1 ไม่มีใบขับขี่ชนรถคนอื่น","ต้องมีใบขับขี่ไหม"],"plans":["p1"],"facts":{"ds_no_license":true}}
+  {"id":"fu-42","turns":["ชั้น 1 ไม่มีใบขับขี่ชนรถคนอื่น","ต้องมีใบขับขี่ไหม"],"plans":["p1"],"facts":{"ds_no_license":true}},
+  {"id":"fu-43","turns":["ชั้น 1 ถอยชนเสา ต้องจ่ายส่วนแรกไหม",{"text":"แจ้งบริษัทได้ชัดว่าชนอะไร ที่ไหน เมื่อไร: ใช่","facts":{"origin_known":true}}],"plans":["p1"],"covs":["nocp"],"facts":{"fault_none":true,"origin_known":true}},
+  {"id":"fu-44","turns":["ชั้น 1 ถอยชนเสา ต้องจ่ายส่วนแรกไหม",{"text":"แจ้งบริษัทได้ชัดว่าชนอะไร ที่ไหน เมื่อไร: ไม่ใช่","facts":{"origin_known":false}}],"plans":["p1"],"covs":["nocp"],"facts":{"fault_none":true,"origin_known":false}}
 ]

@@ -31,6 +31,8 @@ node ingest/eval_rules.mjs --strict          # M3: rule evaluator on fact scenar
 node ingest/eval_followup.mjs --strict       # follow-up questions: what carries over from earlier turns
 node ingest/eval_check.mjs --strict          # answer checker on real answers, and on copies broken on purpose
 node ingest/eval_answer.mjs --strict         # gold answers for whole-answer grading: the set and its grader (no API call)
+node ingest/eval_answer.mjs --run --dry        # what the paid run would send, without calling Claude
+node --env-file=.env ingest/eval_answer.mjs --run   # PAID: Claude answers all 49, then grading → out/eval_answer.md
 node ingest/lint_graph.mjs --strict          # semantic lint of the graph → out/lint.md
 ```
 
@@ -64,7 +66,7 @@ Everything under `ingest/out/` is generated and is not committed.
 | `check_bm25.mjs` | Runs the page's BM25 (`public/js/search.js`) on the example questions, to check the "text search only" comparisons |
 | `gap_report.mjs` | Lists policy clauses that no graph node cites yet |
 | `eval/check.json`, `eval_check.mjs` | Answers Claude wrote, with what a reader found wrong in them → does the page's `check.js` flag it, and nothing else |
-| `eval/answers.json`, `eval_answer.mjs` | 49 questions with a gold answer written from the policy text, the points an answer must contain and the clauses it must cite. The script checks that every gold answer passes its own grading, that broken copies do not, and lists where the gold and the page's rules disagree. Every gold carries its sources: `official` (order and PDF page), `refs` (other sources where the wording alone does not settle it) and `strength` |
+| `eval/answers.json`, `eval_answer.mjs` | 49 questions with a gold answer written from the policy text, the points an answer must contain and the clauses it must cite. The script checks that every gold answer passes its own grading, that broken copies do not, and lists where the gold and the page's rules disagree. Every gold carries its sources: `official` (order and PDF page), `refs` (other sources where the wording alone does not settle it) and `strength`. `--run` asks Claude for real with the message the page sends and keeps the raw answers in `out/`; `--grade <file>` grades them again for free. Node and Chrome split Thai words slightly differently, so BM25 scores differ in the decimals and 3 of the 49 questions get one to four other low-ranked clauses than in the browser |
 | `chat_replay.mjs` | Plays a conversation through the page's own code without a browser; shared by `eval_followup.mjs`, `eval_check.mjs` and `eval_answer.mjs` |
 | `check_report.mjs` | Summarises what the answer checker logged while the app was used |
 | `feedback_report.mjs` | Summarises answer feedback and drafts eval cases from 👎 |
@@ -189,5 +191,6 @@ node ingest/gap_report.mjs --doc T1  # gaps for one document
 - Most `END` and `T4C` clauses are found by text search only: no graph node cites them yet (see `out/gap_report.md`).
 - Some very long paragraphs are still cut at a space between phrases rather than at a sentence start, and where a new paragraph is not indented, the text stays joined as one line.
 - Flood under Type 1 is an interpretation (the cover is all-risks and has no flood exclusion). It is provisionally accepted in `interp_review.py` pending claims-team confirmation.
+- The 1,000 baht deductible after hitting a pole, a wall or an animal follows most published explanations, not explicit wording: rule `d1000` with fact `origin_known`, sources in `refs` of `pole-1` in `eval/answers.json`. The approved interpretation manual is not in the corpus.
 - The 3+ plan does not include the theft/fire section as listed in its policy schedule, which is not in the dataset yet.
 - Summaries of new nodes (`desc`, `sum`) are written from the policy wording, and the build checks that they cite a clause containing that phrase, but the wording of each summary is not verified. They should be reviewed by the claims team.

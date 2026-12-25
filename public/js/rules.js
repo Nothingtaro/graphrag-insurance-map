@@ -114,12 +114,14 @@ function makeRules(D) {
     const x = run(g, v);
     const given = Object.fromEntries(Object.entries(facts || {}).filter(([k, b]) => FACT[k] && typeof b === 'boolean'));
     const out = { plan, cov, status: g.s, outcome: x.outcome, given, facts: v, applied: [], restored: [], lifted: x.lifted,
-      deductibles: x.deductibles, limits: x.limits, recourse: x.recourse, unknown: [], missing: [] };
+      deductibles: x.deductibles, limits: x.limits, recourse: x.recourse, cleared: [], unknown: [], missing: [] };
     if (g.s === 'N') return out;
     x.ids.forEach(id => {
       const fired = lifts(id) ? x.lifted.some(l => l.by === id && l.status === 'yes') : x.eff[id] === true;
       if (fired) out.applied.push(id);
       if (x.play[id] && x.eff[id] === null) out.unknown.push({ id, type: rule(id).effect.type });
+      // a deductible the case raised and a stated fact settled as not owed: worth saying, not only leaving out
+      if (x.play[id] && x.base[id] === false && rule(id).effect.type === 'deductible') out.cleared.push({ id, amount: rule(id).effect.amount });
     });
     out.restored = [...new Set(x.lifted.filter(l => l.status === 'yes').map(l => l.id))];
     // C2: open facts left unknown in a rule that counts; keep those whose value flips a result, most flips first
@@ -181,6 +183,7 @@ function makeRules(D) {
       : '"' + nameOf(l.id) + '" จะไม่นำมาใช้ ถ้าเข้าข้อ: ' + nameOf(l.by) + (l.recourse ? pay : '') + ' ' + cite(l.by)));
     res.deductibles.forEach(d => lines.push((d.status === 'unknown' ? 'อาจต้องจ่ายส่วนแรกเอง ' : 'ผู้เอาประกันจ่ายส่วนแรกเอง ') + baht(d.amount) +
       (d.times > 1 ? ' (' + d.times + ' ข้อ ข้อละ ' + baht(d.amount / d.times) + ')' : '') + ' [' + nameOf(d.id) + '] ' + cite(d.id)));
+    res.cleared.forEach(d => lines.push('ไม่ต้องจ่ายส่วนแรก ' + baht(d.amount) + ' ตามข้อเท็จจริงที่ให้มา [' + nameOf(d.id) + '] ' + cite(d.id)));
     res.limits.forEach(d => lines.push((d.status === 'unknown' ? 'อาจจำกัดการจ่าย' : 'จำกัดการจ่าย') + (d.amount ? ' ' + baht(d.amount) : '') + ': ' + nameOf(d.id) + ' ' + cite(d.id)));
     const known = Object.entries(res.given || {}).map(([k, x]) => (FACT[k] ? FACT[k].name : k) + (x ? '' : ' (ไม่ใช่)'));
     if (known.length) lines.push('ข้อเท็จจริงที่ใช้: ' + known.join(', '));

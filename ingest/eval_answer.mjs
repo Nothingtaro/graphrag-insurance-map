@@ -1,5 +1,8 @@
 // Grades whole answers against ingest/eval/answers.json: questions with a gold answer written from the policy text.
 //   node ingest/eval_answer.mjs [--strict] [--verbose]     no LLM call: tests the set and the grader themselves
+//   node --env-file=.env ingest/eval_answer.mjs --run [--model id] [--only id,id]     PAID: Claude answers, then grading
+//   node ingest/eval_answer.mjs --run --dry                what --run would send, without calling Claude
+//   node ingest/eval_answer.mjs --grade <file>             grades saved answers again, without calling Claude
 // 1. every gold answer passes its own grading, and the same answer with one thing broken does not
 // 2. where the gold and the page's rules disagree, or the evidence sent to Claude misses the gold clause (to look at, not a failure)
 // Case: { id, group, turns: [{ q, facts?, a }], gold, must, must_not?, verdict?, cite, strength, official, refs? }
@@ -11,7 +14,7 @@
 //   refs      other sources, where the policy wording alone does not settle the answer: { name, url?, says }
 //   strength  official = policy form, law or OIC statement; medium = articles that agree but no official document; none = nothing to cite
 import fs from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { D, CK, play } from './chat_replay.mjs';
 
 export const cases = JSON.parse(fs.readFileSync(new URL('eval/answers.json', import.meta.url), 'utf8'));
@@ -47,8 +50,87 @@ export function grade(c, text, x = evidence(c)) {
   return { fails, flags };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2), verbose = args.includes('--verbose');
+// the messages the page would send for the last turn: earlier turns as typed and answered, then rules + data + question
+export function messages(c, x = evidence(c)) {
+  let past = c.turns.slice(0, -1).flatMap(t => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]).slice(-7);
+  while (past.length && past[0].role !== 'user') past = past.slice(1);
+  return [...past, { role: 'user', content: x.message }];
+}
+
+// ---------- --run / --grade: answers Claude writes ----------
+const OUT = new URL('out/', import.meta.url);
+// USD per million tokens [input, output], prompts up to 100K tokens
+const PRICE = { 'claude-haiku-5-5': [0.1, 0.5], 'claude-sonnet-5-5': [2, 10], 'claude-opus-5-5': [4, 20] };
+
+async function run(list, model) {
+  const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  const client = new Anthropic(), effort = process.env.GRAPHRAG_EFFORT || 'medium', got = [], todo = [...list];
+  // the same request as server.mjs, four at a time
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let c; (c = todo.shift());) {
+      const row = { id: c.id };
+      try {
+        const m = await client.messages.stream({ model, max_tokens: 16000, output_config: { effort }, messages: messages(c) }).finalMessage();
+        Object.assign(row, { text: m.content.filter(b => b.type === 'text').map(b => b.text).join(''), stop: m.stop_reason, model: m.model,
+          usage: { input: m.usage.input_tokens, output: m.usage.output_tokens } });
+      } catch (e) { row.error = `${e.status || ''} ${e.name || 'Error'}`.trim(); }
+      got.push(row);
+      process.stdout.write(row.error ? 'x' : '.');
+    }
+  }));
+  console.log('');
+  return { at: new Date().toISOString(), model, effort, answers: list.map(c => got.find(g => g.id === c.id)) };
+}
+
+function report(saved) {
+  const rows = saved.answers.map(a => { const c = cases.find(k => k.id === a.id); return c && { a, c, g: a.error ? null : grade(c, a.text) }; }).filter(Boolean);
+  const kind = r => !r.g ? 'error' : !r.g.fails.length ? 'pass' : r.g.fails.every(f => f.kind === 'unclear') ? 'unclear' : 'fail';
+  const n = k => rows.filter(r => kind(r) === k).length;
+  const sum = k => rows.reduce((s, r) => s + ((r.a.usage || {})[k] || 0), 0), price = PRICE[saved.model];
+  const cost = price ? ` · ประมาณ $${((sum('input') * price[0] + sum('output') * price[1]) / 1e6).toFixed(3)}` : '';
+  const high = r => r.g ? r.g.flags.filter(f => f.level === 'high') : [];
+  const L = [`# คำตอบของ Claude เทียบกับเฉลย (${saved.at.slice(0, 10)})`, '',
+    `โมเดล ${saved.model} · effort ${saved.effort} · ผ่าน ${n('pass')}/${rows.length} · ไม่ผ่าน ${n('fail')} · ต้องให้คนอ่าน ${n('unclear')} · เรียกไม่สำเร็จ ${n('error')}`,
+    `token เข้า ${sum('input').toLocaleString('en-US')} ออก ${sum('output').toLocaleString('en-US')}${cost}`, '',
+    '| กลุ่ม | ผ่าน |', '|---|---|',
+    ...[...new Set(rows.map(r => r.c.group))].map(g => { const of = rows.filter(r => r.c.group === g); return `| ${g} | ${of.filter(r => kind(r) === 'pass').length}/${of.length} |`; })];
+  rows.filter(r => kind(r) !== 'pass' || r.a.stop !== 'end_turn').forEach(({ a, c, g }) => {
+    L.push('', `## ${c.id}`, '', `ถาม: ${c.turns.map(t => t.q).join(' → ')}`, '');
+    if (a.error) L.push(`เรียกไม่สำเร็จ: ${a.error}`);
+    else L.push(...g.fails.map(f => `- [${f.kind}] ${f.what}`), ...(a.stop === 'end_turn' ? [] : [`- [stop] ${a.stop}`]), '', `Claude: ${a.text}`);
+    L.push('', `เฉลย: ${c.gold}`);
+  });
+  const flagged = rows.filter(r => high(r).length);
+  L.push('', `## ตัวตรวจของหน้าเว็บเตือน ${flagged.length} ข้อ`, '', ...flagged.map(r => `- ${r.c.id} (${kind(r)}): ${high(r).map(f => `${f.kind} ${f.about}`).join(' | ')}`));
+  return { text: L.join('\n') + '\n', head: L.slice(2, 4).join('\n') };
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href, args = process.argv.slice(2);
+const opt = name => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1]; };
+if (isMain && (args.includes('--run') || args.includes('--grade'))) {
+  const only = opt('--only'), list = cases.filter(c => !only || only.split(',').includes(c.id));
+  const model = opt('--model') || process.env.GRAPHRAG_MODEL || 'claude-haiku-5-5';
+  const local = list.filter(c => !evidence(c).message);
+  if (local.length) throw new Error('หน้าเว็บตอบเองโดยไม่เรียก Claude: ' + local.map(c => c.id).join(', '));
+  if (args.includes('--dry')) {
+    const chars = list.map(c => messages(c).reduce((s, m) => s + m.content.length, 0));
+    console.log(`จะส่ง ${list.length} ข้อ ให้ ${model} · รวม ${chars.reduce((a, b) => a + b, 0).toLocaleString('en-US')} ตัวอักษร · ยาวสุด ${Math.max(...chars).toLocaleString('en-US')} · ยังไม่ได้เรียก Claude`);
+  } else {
+    fs.mkdirSync(OUT, { recursive: true });
+    let saved;
+    if (args.includes('--grade')) saved = JSON.parse(fs.readFileSync(opt('--grade'), 'utf8'));
+    else {
+      saved = await run(list, model);
+      const f = new URL(`answers_${saved.at.replace(/[:.]/g, '-')}.json`, OUT);
+      fs.writeFileSync(f, JSON.stringify(saved, null, 1));
+      console.log('คำตอบดิบ', fileURLToPath(f));
+    }
+    const r = report(saved);
+    fs.writeFileSync(new URL('eval_answer.md', OUT), r.text);
+    console.log(r.head + '\nเขียน ingest/out/eval_answer.md');
+  }
+} else if (isMain) {
+  const verbose = args.includes('--verbose');
   let bad = 0;
   const err = (id, m) => { bad++; console.log('ผิด', id, m); };
   const seen = new Set();

@@ -6,7 +6,8 @@ reach the chat without someone deciding how it is answered.
     accepted  the project owner accepted the reading (15 Nov 2569) while the claims team has not reviewed it yet:
               the chat answers it directly, without "ยืนยันกับบริษัทก่อน"
     keep      the answer depends on facts the data does not hold (the policy schedule, a police or court finding,
-              the law on the day): the chat keeps saying what it depends on, whoever accepts the reading
+              the law on the day, the approved interpretation manual): the chat keeps saying what it depends on,
+              whoever accepts the reading
     confirmed the claims team confirmed it (set from their review)
     rejected  the claims team rejected it: the node must be changed in graph.py / graph_ext.py before the next build
 
@@ -25,7 +26,7 @@ REVIEW: dict[str, tuple[str, str]] = {
     "ncbx_t5": ("accepted", ""),
     "drug_tp_t4": ("accepted", ""),
     # ---- events (B2)
-    "evt_hit_object": ("accepted", ""),
+    "evt_hit_object": ("keep", "การจ่าย 1,000 บาทแรกขึ้นกับคู่มือตีความที่นายทะเบียนเห็นชอบ (หมวด 1 ข้อ 11) ซึ่งไม่อยู่ในข้อมูล ส่วนใหญ่ตีความว่าถ้าแจ้งได้ชัดว่าชนอะไร ที่ไหน เมื่อไร ไม่ต้องจ่าย แต่บางบริษัทอาจตีความต่าง"),
     "evt_rear_ended": ("accepted", ""),
     "evt_glass_stone": ("accepted", ""),
     "evt_vandal": ("accepted", ""),
@@ -34,7 +35,7 @@ REVIEW: dict[str, tuple[str, str]] = {
     "evt_flood_parked": ("accepted", ""),
     "evt_flood_drive": ("keep", "น้ำเข้าเครื่องเป็นอุบัติเหตุหรือเครื่องเสียเอง ต้องดูข้อเท็จจริงของแต่ละคันและเกณฑ์ของฝ่ายสินไหม"),
     "evt_flood_ev": ("accepted", ""),
-    "evt_hit_animal": ("accepted", ""),
+    "evt_hit_animal": ("keep", "การจ่าย 1,000 บาทแรกขึ้นกับคู่มือตีความที่นายทะเบียนเห็นชอบ (หมวด 1 ข้อ 11) ซึ่งไม่อยู่ในข้อมูล ส่วนใหญ่ตีความว่าถ้าแจ้งได้ชัดว่าชนอะไร ที่ไหน เมื่อไร ไม่ต้องจ่าย แต่บางบริษัทอาจตีความต่าง"),
     "evt_theft_parking": ("accepted", ""),
     "evt_carjack": ("accepted", ""),
     "evt_fraud": ("keep", "เป็นฉ้อโกงหรือลักทรัพย์ขึ้นกับข้อเท็จจริงและผลการแจ้งความ ซึ่งระบบไม่รู้"),

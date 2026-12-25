@@ -319,16 +319,16 @@ function makeContext(D, deps) {
       const facts = carry ? carry.facts : RL.factsFrom(R, text);
       // the details explain() names: their rules decide the result, and their clauses are cited
       const named = r => [...r.applied, ...r.restored, ...r.unknown.map(x => x.id), ...r.lifted.flatMap(x => [x.id, x.by]),
-        ...r.deductibles.map(x => x.id), ...r.limits.map(x => x.id), ...r.recourse.map(x => x.id || x)];
+        ...r.deductibles.map(x => x.id), ...r.cleared.map(x => x.id), ...r.limits.map(x => x.id), ...r.recourse.map(x => x.id || x)];
       // an evaluation answers this question only when the question names its coverage, or the facts it states change that
       // coverage's result. Otherwise a question that names only a plan gets every coverage whose rules always fire
       // (flood's 1,000 deductible), and the prompt tells Claude to trust rule_eval
       const sig = r => JSON.stringify([r.outcome, r.applied, r.restored, r.unknown.map(x => x.id), r.deductibles.map(x => x.id + ':' + x.amount),
-        r.limits.map(x => x.id), r.recourse.map(x => x.id || x)]);
+        r.cleared.map(x => x.id), r.limits.map(x => x.id), r.recourse.map(x => x.id || x)]);
       const relevant = (p, c, r) => covsIn.includes(c) || sig(r) !== sig(RL.evaluate({ plan: p, cov: c, facts: {} }));
       const evals = grants.map(([p, c]) => [p, c, RL.evaluate({ plan: p, cov: c, facts })])
         .filter(([, , r]) => r.applied.length || r.restored.length || r.lifted.length || r.unknown.length || r.missing.length
-          || r.deductibles.length || r.limits.length || r.recourse.length)
+          || r.deductibles.length || r.cleared.length || r.limits.length || r.recourse.length)
         .filter(([p, c, r]) => relevant(p, c, r));
       if (evals.length) {
         const given = Object.keys(facts).filter(id => (D.facts || []).some(f => f.id === id));

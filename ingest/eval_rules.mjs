@@ -31,6 +31,8 @@ const rows = S.map(s => {
   if (r.outcome !== e.outcome) fails.push(`ผล ${r.outcome} ต้องการ ${e.outcome}`);
   const ded = r.deductibles.filter(d => d.status === 'applies').reduce((a, d) => a + d.amount, 0);
   if (e.deductible !== undefined && ded !== e.deductible) fails.push(`ส่วนแรก ${ded} ต้องการ ${e.deductible}`);
+  const cleared = r.cleared.reduce((a, d) => a + d.amount, 0);
+  if (e.cleared !== undefined && cleared !== e.cleared) fails.push(`ส่วนแรกที่ไม่ต้องจ่าย ${cleared} ต้องการ ${e.cleared}`);
   const miss = r.missing.map(m => m.id);
   (e.missing_includes || []).forEach(f => { if (!miss.includes(f)) fails.push(`ไม่ถามกลับ ${f} (ถาม [${miss}])`); });
   (e.applied_includes || []).forEach(d => { if (!r.applied.includes(d)) fails.push(`${d} ไม่ทำงาน (applied [${r.applied}])`); });

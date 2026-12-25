@@ -144,6 +144,7 @@ public/
   js/context.js              Retrieval: the graph tools as pure functions, and the context for one question (no DOM)
   js/rules.js                Evaluates conditions on the facts a question states (no DOM)
   js/situation.js            What a chat has established so far, for follow-up questions (no DOM)
+  js/prompt.js               The message sent to Claude: rules, retrieved data, how to write the answer (no DOM)
   js/check.js                Checks a finished answer against its evidence and the rules (no DOM)
   js/claude-local.js         Browser client for server.mjs
 ingest/                      Builds data.js from the PDFs, plus tests and eval sets (see ingest/README.md)
@@ -190,8 +191,8 @@ Each test loads the page's own `route.js`, `search.js`, `rules.js` and `context.
 | Understanding of reworded questions | 84 rewordings of those questions. Half were used to choose synonyms and half were held out. | Every expected plan, coverage, event and risk factor is found | 57/84, up from 46 before the synonym additions and node search |
 | Clause search | 146 questions in everyday language, each labelled with the clause that answers it. 125 are answered by a plan's own wording and 21 by an endorsement or a law. | Recall@5 counts the questions whose answering clause is in the top 5 results. MRR@10 averages 1/rank of the first answering clause in the top 10. For the 21, the answer counts as found when it is among the up to 8 hits the search returns. | Plan wording: Recall@5 78%, MRR@10 0.58 (plain BM25: 66%, 0.45). Endorsements and laws: 12/21 |
 | Context sent to Claude | The same 146 questions | The full text of the answering clause is in the final context, after pruning | 131/146 (plan wording 117/125, endorsements and laws 14/21) |
-| Condition rules | 65 scenarios, each a plan, a coverage and a set of facts | The rule evaluator returns the expected outcome (covered, covered with conditions, not covered, excluded or depends) and, where the scenario gives them, the expected deductible and follow-up question. For the 16 scenarios written as a question, the facts read from the question must match as well. | 65/65 |
-| Follow-up questions | 42 short conversations, written together with the code | The last message is answered with the expected plan, coverage, topic and facts, or starts no new search | 42/42 |
+| Condition rules | 68 scenarios, each a plan, a coverage and a set of facts | The rule evaluator returns the expected outcome (covered, covered with conditions, not covered, excluded or depends) and, where the scenario gives them, the expected deductible and follow-up question. For the 17 scenarios written as a question, the facts read from the question must match as well. | 68/68 |
+| Follow-up questions | 44 short conversations, written together with the code | The last message is answered with the expected plan, coverage, topic and facts, or starts no new search | 44/44 |
 | Answer checks | 17 answers Claude wrote, labelled by reading them against the policies, and 131 copies of the good ones with one thing broken on purpose | The checker flags what is wrong and stays quiet on the rest | Real answers: 2 of 2 faulty ones flagged, 0 false alarms. Broken copies: 123/131 |
 | Graph consistency | The whole graph | The lint finds no place where the graph contradicts the policy text, such as a "not covered" cell that still carries a deductible | 0 errors |
 
@@ -243,6 +244,7 @@ node ingest/check_report.mjs                # writes a summary to ingest/out/che
 ## Limitations
 
 - Types 1, 2, 3, 2+, 3+ and the EV types are an insurer's copies, not the OIC forms. A diff against orders 46/2567 and 47/2566 found Type 3 identical in substance and a few small differences in the others. The EV transfer clause is newer than 47/2566, probably from order 45/2567, which is not in the data.
+- Whether the 1,000 baht deductible applies after hitting a pole, a wall or an animal is not settled by the wording. The app says it is owed only when the driver cannot say what was hit, where and when, as most published explanations do, and adds that insurers may differ. The interpretation manual would settle it.
 - Order 16/2569, the TGIA interpretation manual and the inter-insurer agreements are not in the data, because their only copies are on sites this project does not fetch from. The Civil Code copy is the 2009 consolidated edition.
 - Two legal documents were scans or had no usable text layer and were turned into text by OCR or glyph decoding and then checked by hand: the 2023 claims notice and the 2024 alcohol-testing regulation. Quote them with care.
 - Questions about endorsements and laws are answered less reliably than questions about the policy wording (14 of 21 against 117 of 125 in the context test), because everyday words often differ from the legal wording and most of these clauses have no graph node yet.
@@ -252,7 +254,7 @@ node ingest/check_report.mjs                # writes a summary to ingest/out/che
 - Questions about phone numbers, hotlines or claim status get a fixed reply with three numbers: the OIC hotline 1186, the Road Accident Victims Protection Company on 1791, and Viriyah on 1557. Each was checked on 6 December 2026 against the organisation's own publication: two OIC consumer publications, the CMI policy wording issued by the Road Accident Victims Protection Company, and Viriyah's claim and contact pages. Numbers change, so check them again before giving them to a customer. The data has nothing on each insurer's apps, online claims or claim tracking. The policy wording does say an accident may be reported through an app, so that question gets a normal answer.
 - Questions unrelated to insurance or cars do not touch the graph. Follow-ups such as "explain more" are answered from the conversation so far.
 - Sums insured and deductibles that the wording leaves to the policy schedule differ from policy to policy and are not in the data.
-- 41 readings in the graph are interpretations rather than literal wording, for example flood cover under Type 1. 34 of them are provisionally accepted ([`ingest/interp_review.py`](ingest/interp_review.py)) and still need confirmation from a claims team.
+- 41 readings in the graph are interpretations rather than literal wording, for example flood cover under Type 1. 32 of them are provisionally accepted ([`ingest/interp_review.py`](ingest/interp_review.py)) and still need confirmation from a claims team.
 
 ## License
 

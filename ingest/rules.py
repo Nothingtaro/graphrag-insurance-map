@@ -98,9 +98,14 @@ FACTS: dict = {
     "tow_exempt": {"name": "รถที่ถูกลากประกันกับบริษัทเดียวกัน เป็นรถลากจูงโดยสภาพ หรือห้ามล้อเชื่อมกัน",
                    "ask": "รถที่ถูกลากจูงประกันภัยไว้กับบริษัทเดียวกัน เป็นรถลากจูงโดยสภาพ หรือมีระบบห้ามล้อเชื่อมโยงถึงกันใช่ไหมคะ",
                    "open": True},
-    # Section 4 ข้อ 4 (ก): "ความเสียหายอันมิได้เกิดจากการชนหรือคว่ำ"; flood damage is that by definition
+    # Section 4 ข้อ 4 (ก): "ความเสียหายอันมิได้เกิดจากการชนหรือคว่ำ"; flood damage is that by definition, and damage in the
+    # two crash coverages is not, unless an event says otherwise (a stone, a falling tree), so it is not asked back
     "not_collision": {"name": "ความเสียหายไม่ได้เกิดจากการชนหรือคว่ำ", "ask": "ความเสียหายไม่ได้เกิดจากการชนหรือการคว่ำใช่ไหมคะ",
-                      "open": True, "by_cov": {"flood": True}, "events": ["evt_vandal", "evt_riot"]},
+                      "open": True, "by_cov": {"flood": True, "col": False, "nocp": False},
+                      "events": ["evt_vandal", "evt_riot", "evt_glass_stone", "evt_tree_fall"]},
+    # Section 4 ข้อ 4 (ก) for a crash with no other party (a pole, a wall): see d1000
+    "origin_known": {"name": "แจ้งบริษัทได้ชัดว่าชนอะไร ที่ไหน เมื่อไร",
+                     "ask": "แจ้งบริษัทได้ชัดว่ารถชนอะไร ที่ไหน เมื่อไร ใช่ไหมคะ", "open": True},
     # Section 2 ข้อ 1.1 last paragraph ("ไม่รวมถึงผู้ขับขี่ที่เป็นฝ่ายที่จะต้องรับผิด"), CMI ข้อ 3.1.7
     "injured_driver": {"name": "ผู้บาดเจ็บคือคนขับรถคันที่เอาประกัน", "ask": "ผู้บาดเจ็บคือคนขับรถคันที่เอาประกันเองใช่ไหมคะ",
                        "events": ["evt_driver_hurt"]},
@@ -151,8 +156,11 @@ RULES: dict = {
     # ---- Section 4 (T1, EV1) and ร.ย.ภ.10 (T5): damage to the insured car
     "d6000": {"when": UNNAMED, "effect": {"type": "deductible", "amount": 6000}},       # ข้อ 4 (ค)
     # ข้อ 4 (ก) "1,000 บาทแรกของความเสียหายอันมิได้เกิดจากการชนหรือคว่ำหรือกรณีที่เกิดจากการชนแต่ผู้เอาประกันภัยไม่สามารถแจ้ง
-    # ให้บริษัททราบถึงคู่กรณีอีกฝ่ายหนึ่งได้" (a crash with no counterparty at all is read as one that cannot be notified)
-    "d1000": {"when": {"any": ["not_collision", "fault_none", "fault_fled"]}, "effect": {"type": "deductible", "amount": 1000}},
+    # ให้บริษัททราบถึงคู่กรณีอีกฝ่ายหนึ่งได้". The wording does not say what a pole or a wall is. Most published explanations
+    # (sources: `refs` of pole-1 in eval/answers.json) read it as: no 1,000 when the insured can say what was hit, where and
+    # when; insurers may differ, and the approved interpretation manual (ข้อ 11) is not in the data.
+    "d1000": {"when": {"any": ["not_collision", "fault_fled", {"all": ["fault_none", {"not": "origin_known"}]}]},
+              "effect": {"type": "deductible", "amount": 1000}},
     # ข้อ 4 วรรคสาม: no deductible under (ข) and (ค) "หากความเสียหายนั้น เกิดขึ้นจากการกระทำของบุคคลภายนอกและรู้ตัวผู้ต้องรับผิด"
     # ((ข) = dsched_od, amount in the schedule, not annotated)
     "dedx": {"when": "fault_theirs", "effect": {"type": "restore", "of": ["d6000"]}},
