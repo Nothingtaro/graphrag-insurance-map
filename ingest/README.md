@@ -55,7 +55,7 @@ Everything under `ingest/out/` is generated and is not committed.
 | `interp_review.py` | Review status of each interpretive reading |
 | `vehicles.py` | Car brands/models sold in Thailand + powertrain (BEV/PHEV/EREV/HEV/ICE/ambiguous), so `route.js` can choose EV or standard wordings. `python -I -X utf8 ingest/vehicles.py` runs a self-check |
 | `build_data.py` | Phase 2: merges both layers, validates every reference, and writes `public/js/data.js` |
-| `rules.py` | C1: evaluable conditions (`when` / `effect`) on condition templates, and the facts they test; validated by the build |
+| `rules.py` | C1: evaluable conditions (`when` / `effect`) on condition templates, and the facts they test; `partial` marks a rule that covers only some of the cases its exclusion lists; validated by the build |
 | `eval/questions.json`, `eval_route.mjs` | E1 eval set: runs the page's `route.js` and `context.js` (the exact context sent to Claude) on test questions and writes `out/eval.md`; `--ablate` compares context size and gold-clause recall with each retrieval step on its own |
 | `eval/retrieval.json`, `eval/paraphrase.json`, `eval_retrieval.mjs` | M1: Recall@k / MRR of text search per configuration (A1 headings, B2 expansion); `--context`: the same queries end to end through `build()`, with and without subgraph pruning; M2 (`--paraphrase`): router recall when the same question is asked in other words, and what node search (B1) adds |
 | `eval/scenarios.json`, `eval_rules.mjs` | M3: facts → expected outcome for the rule evaluator (`public/js/rules.js`), each case citing the clause that decides it |

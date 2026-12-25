@@ -545,7 +545,7 @@
   function citeCard(k, full) {
     const c = D.clauses[k], doc = D.docs[c.doc];
     return `<div class="cite">
-      <div class="src"><b>${esc(doc.title)}</b><span>${esc(c.ref)}, หน้า ${esc(c.page)}</span></div>
+      <div class="cite-src"><b>${esc(doc.title)}</b><span>${esc(c.ref)}, หน้า ${esc(c.page)}</span></div>
       ${full ? `<blockquote class="full">${markText(c.text, c.hl)}</blockquote>` : `<blockquote>${snippet(c)}</blockquote>`}
       ${c.plain ? `<p class="plain">${esc(c.plain)}</p>` : ''}
       <div class="tech">Clause ${esc(k)}, doc ${esc(c.doc)}, ${c.text.length} ตัวอักษร</div>
@@ -611,7 +611,7 @@
         ${topicsFor(pid).map(t => `<button class="row" type="button" data-topic="${t.id}"><span class="dot kd-gen"></span><span>${esc(t.name)}</span></button>`).join('')}
       </div></div>` : ''}
       <div class="sec"><h4>เอกสารที่ใช้</h4>
-        <div class="cite"><div class="src"><b>${esc(doc.title)}</b><span>${doc.pages} หน้า, มีผล ${esc(doc.effective)}</span></div><span class="file">${esc(doc.file)}</span></div>
+        <div class="cite"><div class="cite-src"><b>${esc(doc.title)}</b><span>${doc.pages} หน้า, มีผล ${esc(doc.effective)}</span></div><span class="file">${esc(doc.file)}</span></div>
       </div>
       ${aboutBlock()}`;
   }

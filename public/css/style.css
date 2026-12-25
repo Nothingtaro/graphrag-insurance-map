@@ -204,8 +204,8 @@ aside{position:relative;border-left:1px solid var(--line);background:var(--surfa
 .row:disabled{cursor:default;opacity:.6}
 .dot.kd-cond{background:#C2860F} .dot.kd-ded{background:#7A5AA6} .dot.kd-excl{background:#B5412E} .dot.kd-why{background:#fff;border:2px solid #B5412E} .dot.kd-exc{background:#0F7B6C} .dot.kd-note{background:#8A94A3}
 .cite{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:10px;background:var(--surface)}
-.cite .src{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--ink-2);margin-bottom:6px}
-.cite .src b{color:var(--ink);font-weight:600}
+.cite .cite-src{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--ink-2);margin-bottom:6px}
+.cite .cite-src b{color:var(--ink);font-weight:600}
 .cite blockquote{white-space:pre-line;margin:0 0 6px;font-family:var(--doc);font-size:16.5px;line-height:1.6;color:var(--ink);border-left:1px solid var(--ev);padding:2px 0 2px 12px}
 .cite .plain{font-size:14px;color:var(--ink-2);margin:0}
 .steps{list-style:none;margin:0;padding:0;counter-reset:s}

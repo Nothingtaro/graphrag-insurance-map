@@ -122,6 +122,8 @@ TOWING = {"all": ["use_tow", {"not": "tow_exempt"}]}       # 8.4 / 10.1 / T4 8.1
 USE = ["use_territory", "use_illegal", "use_racing"]       # 8.1-8.3 / 9.1-9.3 / T4 8.1.5-8.1.7
 UNNAMED = {"all": ["named_policy", {"not": "role_named"}]}  # "ประเภทระบุชื่อผู้ขับขี่ หากผู้ขับขี่...มิใช่ผู้ขับขี่ที่ระบุชื่อ"
 
+# "partial": the rule covers only some of the cases the exclusion lists, so its not firing does not mean the exclusion
+# does not apply (public/js/check.js reads it; the evaluation itself does not change)
 RULES: dict = {
     # ---- Section 2: liability to third parties (2568 wordings T1/T2/T3/T5/EV1-3; T4 = 46/2567 TPPD form where noted)
     "alc_tp": {"when": DRUNK, "effect": EXCLUDE},              # 8.6 (T4: 8.1.10)
@@ -142,7 +144,7 @@ RULES: dict = {
     "nodrv": {"when": {"all": ["fault_ours", {"any": ["injured_driver", "role_family", "role_employee"]}]}, "effect": EXCLUDE},
     # 1.2 (ก) (T4 7.2.1): property of "ผู้ขับขี่ที่เป็นฝ่ายต้องรับผิด...คู่สมรส บิดา มารดา บุตรของ...ผู้ขับขี่นั้น"; only the
     # family part has a fact (role_family = family of the driver); the other items (cargo, roads, own property) have none
-    "prop": {"when": {"all": ["fault_ours", "role_family"]}, "effect": EXCLUDE},
+    "prop": {"when": {"all": ["fault_ours", "role_family"]}, "effect": EXCLUDE, "partial": True},
     # ข้อ 2 (ก) "2,000 บาทแรก...ในกรณีที่ใช้รถยนต์...นอกเหนือจากที่ระบุไว้ในตาราง" (ค) 2,000 บาทแรก when the driver is not named;
     # "ในกรณีที่...ต้องรับผิดชอบในความเสียหายส่วนแรก เกินหนึ่งข้อ ให้ถือว่าความรับผิดชอบแต่ละข้อเป็นความรับผิดชอบที่เพิ่มขึ้น"
     "dtp": {"when": {"any": ["use_off_schedule", UNNAMED]}, "effect": {"type": "deductible", "amount": 2000, "each": True}},
@@ -151,7 +153,7 @@ RULES: dict = {
     "terr3": {"when": "use_territory", "effect": EXCLUDE},     # 6.2 "การใช้รถยนต์นอกอาณาเขตที่คุ้มครอง"
     # 6.1 theft or embezzlement by "บุคคลที่เป็นหุ้นส่วนทางธุรกิจ...หรือผู้ค้ำประกันตามสัญญาเช่าซื้อ" (also spouses and borrowers,
     # which no fact captures: role_family includes parents and children, role_permitted does not say who took the car)
-    "rent": {"when": "role_partner", "effect": EXCLUDE},
+    "rent": {"when": "role_partner", "effect": EXCLUDE, "partial": True},
 
     # ---- Section 4 (T1, EV1) and ร.ย.ภ.10 (T5): damage to the insured car
     "d6000": {"when": UNNAMED, "effect": {"type": "deductible", "amount": 6000}},       # ข้อ 4 (ค)
@@ -320,9 +322,11 @@ def apply(data: dict, facts: dict | None = None, rules: dict | None = None) -> N
         hits = [d for d in details if d == key or template(d) == key]
         if not hits:
             errors.append(f"{where}: ไม่มี detail {key} หรือ {key}_<แผน>")
-        if not isinstance(rule, dict) or set(rule) != {"when", "effect"}:
-            errors.append(f"{where}: ต้องมี when และ effect เท่านั้น")
+        if not isinstance(rule, dict) or set(rule) - {"partial"} != {"when", "effect"}:
+            errors.append(f"{where}: ต้องมี when และ effect เท่านั้น (partial ใส่หรือไม่ก็ได้)")
             continue
+        if "partial" in rule and rule["partial"] is not True:
+            errors.append(f"{where}: partial ใส่ได้เฉพาะ true")
         _check_when(rule["when"], f"{where}.when", facts, errors)
         _check_effect(rule["effect"], f"{where}.effect", rule["when"], errors)
         for d in hits:
@@ -349,7 +353,7 @@ def apply(data: dict, facts: dict | None = None, rules: dict | None = None) -> N
                     else:
                         of.append(r)
                 eff["of"] = of
-            out[d] = {"when": rules[key]["when"], "effect": eff}
+            out[d] = {"when": rules[key]["when"], "effect": eff, **({"partial": True} if rules[key].get("partial") else {})}
         for d, r in out.items():
             for t in r["effect"].get("of", []):
                 if t not in out:

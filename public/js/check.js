@@ -48,6 +48,10 @@ function makeChecker(D, rules) {
   const isStep = (n, list) => { const vs = uniq(list.filter(x => x.u === n.u).map(x => x.v)).sort((a, b) => a - b);
     return /ละ\s*$/.test(n.before) && vs.some((v, i) => i && v - vs[i - 1] === n.v); };
 
+  // "6,000 + 2,000 = 8,000 บาท" and "วันละ 200 บาท 20 วัน = 4,000 บาท": worked out from numbers written next to it
+  const isMade = (n, near) => { const same = near.filter(x => x.u === n.u && x.key !== n.key).map(x => x.v), days = near.filter(x => x.u === 'วัน').map(x => x.v);
+    return n.u === 'บาท' && (same.some((a, i) => same.some((b, j) => i < j && a + b === n.v)) || same.some(a => days.some(d => a * d === n.v))); };
+
   const clauseText = k => { const c = D.clauses[k]; return c ? [c.text, c.meaning, ...(DETAILS_OF[k] || []).map(d => d.name + ' ' + (d.desc || ''))].filter(Boolean).join('\n') : ''; };
   // "ข้อ 2. การชดใช้ความเสียหายต่อรถยนต์" is a heading: its text sits in the clauses under it
   const headingOnly = k => { const t = D.clauses[k].text.trim(); return t.length < 60 && !t.includes('\n') && /^ข้อ\s*\d+\./.test(t); };
@@ -66,7 +70,8 @@ function makeChecker(D, rules) {
       const head = /^\s*(?:#+|[-•*]?\s*\*\*)/.test(line);
       line.replace(/[*#|]/g, ' ').split(/(?:ค่ะ|คะ)(?=\s|$)|\s(?=แต่|ส่วน|ถ้า|หาก|แม้)/).forEach((s, i) => {
         // "ชนกับรถคู่กรณี" names the event, not whose damage it is
-        const t = s.replace(/ชน(?:กับ)?รถ(?:ของ)?(?:คู่กรณี|คนอื่น|คันอื่น)/g, ' ');
+        // and "นอกอาณาเขตที่คุ้มครอง" is the name of the territory, not a verdict
+        const t = s.replace(/ชน(?:กับ)?รถ(?:ของ)?(?:คู่กรณี|คนอื่น|คันอื่น)/g, ' ').replace(/อาณาเขต(?:ที่)?คุ้มครอง/g, 'อาณาเขต');
         const o = t.search(OWN), h = t.search(THIRD);
         if (o >= 0 || h >= 0) side = h < 0 || (o >= 0 && o < h) ? 'own' : 'third';
         else if (head && i === 0) side = null;
@@ -109,8 +114,11 @@ function makeChecker(D, rules) {
       // with no plan known, "ประเภท 1" may mean either wording
       const about = plans && plans.length ? new Set([...plans, ...[...named].filter(p => !plans.includes(p.replace(/^p(?=[123]$)/, 'ev')))])
         : new Set([...named].flatMap(p => /^p[123]$/.test(p) ? [p, p.replace('p', 'ev')] : [p]));
+      // "เงื่อนไขรถยนต์ไฟฟ้า ... ไม่ใช้กับปลั๊กอินไฮบริด" cites the EV wording to say that it does not apply
+      const notEv = /รถยนต์ไฟฟ้า|รถไฟฟ้า|EV/.test(b.t) && /ไม่(?:ได้)?ใช้กับ|ใช้(?:กับ[^\s]{0,20})?ไม่ได้/.test(b.t);
       if (about.size) b.cites.filter(k => D.clauses[k]).forEach(k => {
         const of = PLANS_OF[D.clauses[k].doc];
+        if (of && notEv && of.every(p => p.startsWith('ev'))) return;
         if (of && !of.some(p => about.has(p))) add('edition', 'high', k, 'อ้างกรมธรรม์ ' + of.map(planName).join('/') + ' แต่เรื่องที่ตอบคือ ' + [...about].map(planName).join(', '));
       });
     });
@@ -124,7 +132,7 @@ function makeChecker(D, rules) {
       const ns = numbers(b.t.replace(CITE, ' ')).filter(n => !mine.has(n.key));
       ns.forEach(n => {
         total++;
-        if (inCited.has(n.key) || isStep(n, citedNums)) return;
+        if (inCited.has(n.key) || isStep(n, citedNums) || isMade(n, ns.filter(x => inCited.has(x.key)))) return;
         const say = n.v.toLocaleString('en-US') + ' ' + n.u.replace('มก%', 'มิลลิกรัมเปอร์เซ็นต์');
         if (given.has(n.key) || before.has(n.key)) add('number_source', 'low', say, 'ตัวเลขมีในข้อมูล แต่ไม่อยู่ในข้อที่อ้าง');
         else add('number', 'high', say, 'ไม่พบตัวเลขนี้ในข้อมูลที่ส่งให้');
@@ -138,6 +146,10 @@ function makeChecker(D, rules) {
     // what follows it (a charger that is not covered, an exception) may well point the other way
     const said = statements(String(text || '')), wrong = w => w === 'neg' ? 'ตอบว่าคุ้มครอง แต่ผลของระบบคือไม่คุ้มครอง' : 'ตอบว่าไม่คุ้มครอง แต่ผลของระบบคือคุ้มครอง';
     const cells = cellsOf(plans, covs, facts);
+    // "ไม่คุ้มครอง" resting on a cited exclusion the rules do not settle (none for wear; the one for theft by people close to the
+    // insured covers only some of them) is not a contradiction, only something the rules cannot confirm
+    const openExcl = of => of.some(x => D.grants[x.p][x.c].details.some(id => { const d = D.details[id];
+      return d.kind === 'excl' && !x.r.applied.includes(id) && (!d.rule || d.rule.partial) && d.clauses.some(k => cited.includes(k)); }));
     if (cells.length && !cited.length) add('no_cite', 'high', 'ทั้งคำตอบ', 'ไม่มีข้ออ้างอิงเลย');
     ['own', 'third'].forEach(side => {
       const of = cells.filter(x => SIDE[x.c] === side), want = uniq(of.map(x => EXPECT[x.r.outcome]));
@@ -147,7 +159,7 @@ function makeChecker(D, rules) {
       const firm = st.filter(s => !s.cond && s.pos !== s.neg), where = side === 'own' ? 'รถของผู้ถาม' : 'ความเสียหายของคู่กรณี';
       if (want.length === 1) {
         if (want[0] === 'dep') { if (st.length && !COND.test(text)) add('outcome', 'high', where, 'ตอบเป็นข้อยุติ ทั้งที่ผลยังขึ้นกับข้อเท็จจริงที่ไม่รู้'); }
-        else if (firm.length && !firm[0][want[0]]) add('outcome', 'high', where, wrong(want[0]));
+        else if (firm.length && !firm[0][want[0]]) add('outcome', want[0] === 'pos' && openExcl(of) ? 'low' : 'high', where, wrong(want[0]));
         return;
       }
       // plans that differ: only statements that name their plan can be compared
@@ -167,7 +179,10 @@ function makeChecker(D, rules) {
       for (const m of s.matchAll(/ส่วนแรก[^\d\n]{0,30}(\d+)\s*บาท|(\d+)\s*บาทแรก/g)) {
         const v = +(m[1] || m[2]), line = s.slice(s.lastIndexOf('\n', m.index) + 1, m.index);
         if (cleared.has(v) && /ไม่(ต้อง|มี|เสีย)[^\n]{0,25}$/.test(line + m[0].split(/\d/)[0])) continue;   // "ไม่ต้องจ่าย 1,000 บาทแรก"
-        if (!fine.has(v) && !mine.has(v + 'บาท') && !COND.test(line.slice(-60))) add('deductible', 'high', v.toLocaleString('en-US') + ' บาท', 'ส่วนแรกจำนวนนี้ไม่ตรงกับผลของกฎสำหรับเหตุการณ์นี้');
+        const said1 = line.slice(line.search(/(?:(?!(?:ค่ะ|คะ)\s).)*$/)), after = s.slice(m.index + m[0].length, m.index + m[0].length + 24);
+        if (COND.test(said1) || /ยกเว้น(?!ภัย)/.test(said1) || /^\s*(?:จะ)?ใช้(?:เฉพาะ|กับ|เมื่อ)/.test(after)) continue;   // "ส่วนแรก 1,000 บาทใช้กับกรณีที่ ..."
+        if (THIRD.test(line) && cellsOf(plans, ['pd'], facts).some(x => x.r.deductibles.some(d => d.amount === v))) continue;
+        if (!fine.has(v) && !mine.has(v + 'บาท')) add('deductible', 'high', v.toLocaleString('en-US') + ' บาท', 'ส่วนแรกจำนวนนี้ไม่ตรงกับผลของกฎสำหรับเหตุการณ์นี้');
       }
     }
     // no words of the question or the answer in here, so the result can be logged without copying the chat
