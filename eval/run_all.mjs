@@ -15,6 +15,7 @@ const CHECKS = {
   check: ['answer checker', js('eval_check', '--strict')],
   answer: ['gold answers and their grader', js('eval_answer', '--strict')],
   bm25: ['text search on the example questions', js('check_bm25', '--verify')],
+  server: ['hostile requests to the server, and its logs', js('eval_server', '--strict')],
   lint: ['graph consistency', js('lint_graph', '--strict')],
   units: ['pipeline unit tests', py('-I', '-m', 'unittest', 'discover', '-s', 'ingest/tests')],
   build: ['graph references against the policy text', py('-I', 'ingest/build_data.py', '--check')]

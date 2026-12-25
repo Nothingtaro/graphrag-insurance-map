@@ -35,8 +35,18 @@ const TYPES = {
   '.woff2': 'font/woff2', '.json': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'
 };
 
+// The page loads nothing from other hosts and has no inline script, so injected markup could not run or send anything out.
+// Inline styles stay allowed: Cytoscape and the page set them.
+const HEADERS = {
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
+    + "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin'
+};
+
 function serveStatic(req, res) {
-  const urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  let urlPath;
+  try { urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }   // "/%"
+  if (urlPath.includes('\0')) { res.writeHead(400).end(); return; }   // fs.readFile throws on it
   const file = path.normalize(path.join(PUBLIC, urlPath === '/' ? 'index.html' : urlPath));
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403).end(); return; }
   fs.readFile(file, (err, buf) => {
@@ -48,11 +58,16 @@ function serveStatic(req, res) {
   });
 }
 
-function readJson(req) {
+// the longest real chat request is about 0.3 million characters; a feedback record is far smaller
+const CHAT_MAX = 1e6, RECORD_MAX = 2e5;
+function readJson(req, max) {
   return new Promise((resolve, reject) => {
     let body = '';
     req.setEncoding('utf8');
-    req.on('data', c => { body += c; if (body.length > 5e6) reject(new Error('body too large')); });
+    req.on('data', c => {
+      if (body.length + c.length > max) { reject(new Error('body too large')); body = ''; req.removeAllListeners('data').resume(); }   // drop the rest unread
+      else body += c;
+    });
     req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
@@ -74,8 +89,8 @@ function errorCode(e) {
 //   or {"type":"error","code":"...","message":"..."}
 async function handleMessages(req, res) {
   let body;
-  try { body = await readJson(req); } catch { res.writeHead(400).end(); return; }
-  if (!Array.isArray(body.messages) || !body.messages.length) { res.writeHead(400).end(); return; }
+  try { body = await readJson(req, CHAT_MAX); } catch { res.writeHead(400).end(); return; }
+  if (!body || !Array.isArray(body.messages) || !body.messages.length) { res.writeHead(400).end(); return; }
 
   res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
   const send = obj => res.write(JSON.stringify(obj) + '\n');
@@ -108,7 +123,7 @@ async function handleMessages(req, res) {
   } catch (e) {
     const code = errorCode(e);
     if (code !== 'cancelled') console.error(`[api] ${code}:`, e && e.message);
-    if (!res.writableEnded) send({ type: 'error', code, message: e && e.message ? String(e.message) : code });
+    if (!res.writableEnded) send({ type: 'error', code, message: code });   // the details stay in this console
   }
   res.end();
 }
@@ -119,31 +134,40 @@ async function handleMessages(req, res) {
 const FEEDBACK_LOG = process.env.GRAPHRAG_FEEDBACK_LOG || path.join(here, 'feedback', 'feedback.jsonl');
 const FB_REASONS = new Set(['wrong_fact', 'off_topic', 'bad_cite', 'incomplete', 'unclear', 'other']);
 const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
-const smallJson = (v, n) => { try { const s = JSON.stringify(v ?? null); return s.length <= n ? v ?? null : null; } catch { return null; } };
+// one line of text: a line break or control character in a log field would become markup in the reports (tools/)
+const line = (v, n) => str(v, n).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim();
+const ids = v => Array.isArray(v) ? v.filter(x => typeof x === 'string' && /^[a-z0-9_]{1,40}$/.test(x)).slice(0, 20) : [];
+// the shapes the page sends: routeSummary() and the status pills shown with the answer (app.js)
+const cleanRoute = r => r && typeof r === 'object' ? { ...Object.fromEntries(['plans', 'covs', 'topics', 'events', 'factors', 'flags', 'qtype', 'vehicle'].map(k => [k, ids(r[k])])),
+  oos: /^[a-z0-9_:]{1,60}$/.test(r.oos || '') ? r.oos : null } : null;
+const cleanFacts = v => Array.isArray(v) ? v.filter(f => f && typeof f === 'object').slice(0, 40).map(f => ({ t: line(f.t, 120), s: /^[CKNU]$/.test(f.s) ? f.s : null, v: line(f.v, 80) })) : [];
 function cleanFeedback(b) {
   if (!b || typeof b !== 'object' || !/^[a-z0-9]{6,40}$/i.test(b.fb_id || '')) return null;
   if (![null, 'up', 'down'].includes(b.rating ?? null)) return null;
   if (!['llm', 'preset', 'oos'].includes(b.kind)) return null;
   return {
-    ts: new Date().toISOString(), fb_id: b.fb_id, chat_id: str(b.chat_id, 40) || null, kind: b.kind, server_model: MODEL,
+    ts: new Date().toISOString(), fb_id: b.fb_id, chat_id: line(b.chat_id, 40) || null, kind: b.kind, server_model: MODEL,
     // the model that answered, as the API reported it (null for preset answers and chats from before the picker)
     model: /^[a-z0-9.-]{1,60}$/.test(b.model || '') ? b.model : null,
     rating: b.rating ?? null,
     reasons: Array.isArray(b.reasons) ? [...new Set(b.reasons.filter(r => FB_REASONS.has(r)))] : [],
     comment: str(b.comment, 2000), question: str(b.question, 4000), answer: str(b.answer, 20000),
     cited: Array.isArray(b.cited) ? b.cited.filter(c => typeof c === 'string' && /^[a-z0-9_]{1,80}$/.test(c)).slice(0, 60) : [],
-    facts: smallJson(b.facts, 4000), route: smallJson(b.route, 4000),
-    data_built: str(b.data_built, 20) || null, client_ts: str(b.client_ts, 40) || null
+    facts: cleanFacts(b.facts), route: cleanRoute(b.route),
+    data_built: line(b.data_built, 20) || null, client_ts: line(b.client_ts, 40) || null
   };
 }
-// one cleaned record per request, appended as a JSON line
+// one cleaned record per request, appended as a JSON line; a log that has grown past LOG_MAX takes no more
+const LOG_MAX = 50e6;
 async function handleLog(req, res, clean, log) {
   let body;
-  try { body = await readJson(req); } catch { res.writeHead(400).end(); return; }
+  try { body = await readJson(req, RECORD_MAX); } catch { res.writeHead(400).end(); return; }
   const rec = clean(body);
   if (!rec) { res.writeHead(400, { 'content-type': 'application/json' }).end('{"ok":false}'); return; }
   try {
     await fs.promises.mkdir(path.dirname(log), { recursive: true });
+    const { size } = await fs.promises.stat(log).catch(() => ({ size: 0 }));
+    if (size > LOG_MAX) { console.error('[log]', path.basename(log), 'is full, move it away to log again'); res.writeHead(507).end(); return; }
     await fs.promises.appendFile(log, JSON.stringify(rec) + '\n', 'utf8');
   } catch (e) {
     console.error('[log]', path.basename(log), e.message);
@@ -155,7 +179,6 @@ async function handleLog(req, res, clean, log) {
 // POST /api/checks  what check.js found in one answer  ->  appended to feedback/checks.jsonl
 // Findings only: the page does not send the question or the answer, and any other field is dropped here.
 const CHECK_LOG = process.env.GRAPHRAG_CHECK_LOG || path.join(here, 'feedback', 'checks.jsonl');
-const ids = v => Array.isArray(v) ? v.filter(x => typeof x === 'string' && /^[a-z0-9_]{1,40}$/.test(x)).slice(0, 20) : [];
 const count = v => Number.isInteger(v) && v >= 0 && v < 1e4 ? v : 0;
 function cleanCheck(b) {
   if (!b || typeof b !== 'object' || !Array.isArray(b.flags)) return null;
@@ -164,11 +187,26 @@ function cleanCheck(b) {
     model: /^[a-z0-9.-]{1,60}$/.test(b.model || '') ? b.model : null, plans: ids(b.plans), covs: ids(b.covs), skipped: b.skipped === true,
     cited: count(b.cited), numbers: count(b.numbers),
     flags: b.flags.slice(0, 40).filter(f => f && /^[a-z_]{1,30}$/.test(f.kind || ''))
-      .map(f => ({ kind: f.kind, level: f.level === 'high' ? 'high' : 'low', about: str(f.about, 80), note: str(f.note, 200) }))
+      .map(f => ({ kind: f.kind, level: f.level === 'high' ? 'high' : 'low', about: line(f.about, 80), note: line(f.note, 200) }))
   };
 }
 
+// Listening on loopback keeps other machines out, but not other web pages open in the same browser: one could POST here and
+// spend the API key, or reach this server under its own name (DNS rebinding) and read the replies. So a request must name
+// this server, and a POST must come from the page itself. Browsers always send Origin with a POST; curl sends none.
+const HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'].flatMap(h => PORT === 80 ? [h, h + ':80'] : [h + ':' + PORT]));
+function refusal(req) {
+  const host = String(req.headers.host || '').toLowerCase(), origin = req.headers.origin;
+  if (!HOSTS.has(host)) return 403;
+  if (req.method !== 'POST') return 0;
+  if (origin !== undefined && origin !== 'http://' + host) return 403;
+  return /^application\/json\s*(;|$)/i.test(req.headers['content-type'] || '') ? 0 : 415;   // other types need no preflight
+}
+
 function app(req, res) {
+  Object.entries(HEADERS).forEach(([k, v]) => res.setHeader(k, v));
+  const no = refusal(req);
+  if (no) { res.writeHead(no, { connection: 'close' }).end(); return; }
   if (req.url === '/api/checks' && req.method === 'POST') {
     handleLog(req, res, cleanCheck, CHECK_LOG).catch(e => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); });
     return;

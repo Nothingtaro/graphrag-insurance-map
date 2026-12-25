@@ -38,6 +38,7 @@ The questions and expected results are in `cases/`. The scripts that read them:
 | `chat_replay.mjs` | Plays a conversation through the page's own code without a browser; shared by `eval_followup.mjs`, `eval_check.mjs` and `eval_answer.mjs` |
 | `semantic_search.mjs` | Experiment, not used by the app: does adding hits by meaning (bge-m3) bring more answering clauses to Claude, and does the model name the right event? Needs `models/Xenova/bge-m3/` and transformers.js, see the top of the file |
 | `dense_ablation.mjs` | A2, the earlier experiment: which embedding model, and rank merging (RRF) against BM25 |
+| `eval_server.mjs` | Starts `server.mjs` on a free port with a dummy key, a stand-in for the API and temporary logs, then sends hostile requests: foreign pages and host names, broken URLs, oversized and malformed bodies, log fields with markup. Checks that they are refused, the server stays up, and the reports in `tools/` survive a damaged log |
 | `run_all.mjs` | `npm test`: the free checks side by side, with the output of any that fail |
 
 ## Reports (`../tools/`)

@@ -3,6 +3,7 @@
 // The log has no question or answer text. The link opens the chat in the browser it was asked in.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { D } from '../eval/chat_replay.mjs';
+import { md, list } from './md.mjs';
 
 const args = process.argv.slice(2), at = args.indexOf('--log');
 const LOG = at >= 0 ? args[at + 1] : new URL('../feedback/checks.jsonl', import.meta.url);
@@ -11,7 +12,9 @@ const KINDS = new Function(readFileSync(new URL('../public/js/check.js', import.
 if (!existsSync(LOG)) { console.log('ยังไม่มีผลตรวจ (ไม่พบ feedback/checks.jsonl) ถามในแชทก่อนอย่างน้อยหนึ่งคำถาม'); process.exit(0); }
 
 let broken = 0;
-const all = readFileSync(LOG, 'utf8').split('\n').filter(l => l.trim()).flatMap(l => { try { return [JSON.parse(l)]; } catch { broken++; return []; } });
+const all = readFileSync(LOG, 'utf8').split('\n').filter(l => l.trim()).flatMap(l => {
+  try { const r = JSON.parse(l); if (!Array.isArray(r.flags)) throw 0;
+    return [{ ...r, plans: list(r.plans), covs: list(r.covs), flags: r.flags.filter(f => f && typeof f === 'object') }]; } catch { broken++; return []; } });
 const rows = all.filter(r => !r.skipped), high = r => r.flags.some(f => f.level === 'high');
 const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
 const name = (xs, id) => (xs.find(x => x.id === id) || { name: id }).name;
@@ -22,11 +25,11 @@ const L = ['# ผลตรวจคำตอบอัตโนมัติ', '',
 Object.entries(KINDS).forEach(([k, label]) => { const n = rows.filter(r => r.flags.some(f => f.kind === k)).length; if (n) L.push(`| ${label} | ${n} |`); });
 const models = [...new Set(rows.map(r => r.model || '?'))];
 if (models.length > 1) { L.push('', '| โมเดล | ตรวจ | ควรดู |', '|---|---|---|');
-  models.forEach(m => { const x = rows.filter(r => (r.model || '?') === m); L.push(`| ${m} | ${x.length} | ${x.filter(high).length} (${pct(x.filter(high).length, x.length)}) |`); }); }
+  models.forEach(m => { const x = rows.filter(r => (r.model || '?') === m); L.push(`| ${md(m)} | ${x.length} | ${x.filter(high).length} (${pct(x.filter(high).length, x.length)}) |`); }); }
 L.push('', '## คำตอบที่ควรดู (ใหม่สุดก่อน)', '');
 rows.filter(high).reverse().slice(0, 50).forEach(r => {
-  L.push(`### ${new Date(r.ts).toLocaleString('sv-SE').slice(0, 16)} · ${r.plans.map(p => name(D.plans, p)).join(', ') || 'ทุกแผน'} · ${r.covs.map(c => name(D.coverages, c)).join(', ') || 'เรื่องทั่วไป'}`, '',
-    `[เปิดแชท](http://localhost:${PORT}/#c=${r.chat_id}) คำตอบที่ ${r.turn} · ${r.model || '?'}`, '', ...r.flags.map(f => `- **${KINDS[f.kind] || f.kind}** ${f.about}: ${f.note}`), '');
+  L.push(`### ${new Date(r.ts).toLocaleString('sv-SE').slice(0, 16)} · ${md(r.plans.map(p => name(D.plans, p)).join(', ')) || 'ทุกแผน'} · ${md(r.covs.map(c => name(D.coverages, c)).join(', ')) || 'เรื่องทั่วไป'}`, '',
+    `${/^[a-z0-9]{4,40}$/i.test(r.chat_id || '') ? `[เปิดแชท](http://localhost:${PORT}/#c=${r.chat_id}) ` : ''}คำตอบที่ ${md(r.turn)} · ${md(r.model || '?')}`, '', ...r.flags.map(f => `- **${KINDS[f.kind] || md(f.kind)}** ${md(f.about)}: ${md(f.note)}`), '');
 });
 mkdirSync(new URL('../out/reports/', import.meta.url), { recursive: true });
 writeFileSync(OUT, L.join('\n') + '\n', 'utf8');

@@ -24,6 +24,7 @@ and the answer cites the policy clauses it relies on, while the graph shows the 
 - [Evaluation](#evaluation)
 - [Answer feedback](#answer-feedback)
 - [Answer checks](#answer-checks)
+- [Security](#security)
 - [Limitations](#limitations)
 - [License](#license)
 - [Disclaimer](#disclaimer)
@@ -84,6 +85,7 @@ Python is only for [rebuilding the data](#data-pipeline) from the PDFs.
 | `localhost` shows a different app | Another program, such as a Vite dev server, already holds the port on IPv6 `::1`. The server prints a warning about this when it starts. Open `http://127.0.0.1:5273` or change `PORT`. |
 | Chat replies with an error | `ANTHROPIC_API_KEY` in `.env` is missing or wrong. Restart `npm start` after you fix it. |
 | The app does not open from another device | This is intended. The server listens only on the loopback addresses `127.0.0.1` and `::1`, so nobody else on your network can use your API key through it. |
+| The page is empty (error 403), or blank inside an editor's preview pane | The server answers only to `localhost`, `127.0.0.1` and `[::1]` with its own port, and does not let other pages embed it. Open the address in a normal browser tab. See [Security](#security). |
 | `build_data.py` fails with "ไม่พบ" (not found) errors | A different PyMuPDF version is installed. Use a fresh virtual environment with the pinned versions in `ingest/requirements.txt`. |
 
 ## Configuration
@@ -225,6 +227,7 @@ node eval/eval_rules.mjs --strict           # condition rules
 node eval/lint_graph.mjs --strict           # graph consistency
 node eval/eval_followup.mjs --strict        # follow-up questions
 node eval/eval_check.mjs --strict           # answer checks
+node eval/eval_server.mjs                   # hostile requests to the server (dummy key, no call to Claude)
 ```
 
 ## Answer feedback
@@ -255,6 +258,17 @@ Nothing is shown in the chat yet. The server appends the findings to `feedback/c
 ```bash
 node tools/check_report.mjs                # writes a summary to out/reports/checks.md
 ```
+
+## Security
+
+The app is meant for one person on their own computer.
+
+- The server listens on loopback only. It refuses requests that do not name it as the host, and POST requests that come from another web page or are not JSON. Without this, any page open in the same browser could spend your API key.
+- The page runs only its own scripts and connects only to its own server (Content-Security-Policy). Chats restored from the browser's storage are rebuilt from a short list of allowed tags.
+- Logged ratings and checks keep fixed fields and lengths, and a log stops growing at 50 MB. Ratings contain the question and the answer, so treat `feedback/` as private. It is not committed.
+- `.env` holds your key in plain text and is not committed. On a shared Windows computer, a folder outside your user profile is often readable by every account. To keep the file to yourself, run this in PowerShell: `icacls .env /inheritance:r /grant:r "${env:USERNAME}:F"`.
+
+There is no login, rate limit or spending limit. Do not put the server on a network or the internet, or behind a proxy, without adding them. Set a monthly spending limit for the key in the Anthropic Console as well.
 
 ## Limitations
 

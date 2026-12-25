@@ -698,7 +698,7 @@
       return ['ข้อในกรมธรรม์', D.clauses[id].ref];
     };
     return `<h3>${esc(q.label)}</h3>
-      <span class="pill ${q.verdict}">${esc(q.verdictLabel)}</span>
+      <span class="pill ${esc(q.verdict)}">${esc(q.verdictLabel)}</span>
       <p class="answer">${esc(q.answer)}</p>
       ${q.contrast ? `<div class="note">${esc(q.contrast)}</div>` : ''}
       <div class="sec"><h4>เส้นทางที่ AI ใช้หาคำตอบ</h4>
@@ -809,7 +809,7 @@
     N: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
     U: '<path d="M5.8 6.2a2.2 2.2 0 1 1 3.3 1.9c-.8.5-1.1.9-1.1 1.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="12.2" r="1" fill="currentColor"/>'
   };
-  const statusIcon = s => `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${STATUS_ICON[s]}</svg>`;
+  const statusIcon = s => `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${STATUS_ICON[s] || ''}</svg>`;
   let pickedPlan = null;
   function renderMatrix() {
     const head = D.plans.map(p => `<th scope="col"><button type="button" class="ph" data-mplan="${p.id}"><span class="pn">${esc(p.name).replace(/ (\S+)$/, '&nbsp;$1')}</span><span class="ps">${esc(p.sub)}</span></button></th>`).join('');
@@ -970,7 +970,8 @@
       rows: ps.map(p => [plan(p).name, cs.map(c => { const x = list.find(y => y.p === p && y.c === c); return x ? statusOf(x) : null; })]) } : null;
     return { cap: carry && Object.keys(carry.facts).length ? 'ผลตามเหตุการณ์ที่เล่า' : 'สถานะทั่วไปของแผน', items, table, carried: carry ? carry.carried : [] };
   }
-  const pillHtml = f => `<span class="pill ${f.s}">${esc(f.t)}: ${esc(f.v || STATUS[f.s])}</span>`;
+  const statusCls = s => /^[CKNU]$/.test(s) ? s : '';   // may come from a saved chat
+  const pillHtml = f => `<span class="pill ${statusCls(f.s)}">${esc(f.t)}: ${esc(f.v || STATUS[f.s])}</span>`;
   function drawFacts(m, fx) {
     const pills = fx.table ? '' : fx.items.map(pillHtml).join('');
     m.facts.innerHTML = (pills ? `<span class="fcap">${esc(fx.cap)}</span><div class="fl">${pills}</div>` : '')
@@ -982,7 +983,7 @@
     m.cmp.hidden = !fx.table;
     if (!fx.table) return;
     m.cmp.innerHTML = `<table><caption>${esc(fx.cap)}</caption><thead><tr><th scope="col">แผน</th>${fx.table.covs.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${
-      fx.table.rows.map(([p, cells]) => `<tr><th scope="row">${esc(p)}</th>${cells.map(x => x ? `<td><span class="cs ${x[0]}">${statusIcon(x[0])}${esc(x[1])}</span></td>` : '<td>–</td>').join('')}</tr>`).join('')}</tbody></table>`;
+      fx.table.rows.map(([p, cells]) => `<tr><th scope="row">${esc(p)}</th>${cells.map(x => x ? `<td><span class="cs ${statusCls(x[0])}">${statusIcon(statusCls(x[0]))}${esc(x[1])}</span></td>` : '<td>–</td>').join('')}</tr>`).join('')}</tbody></table>`;
   }
   const allowClauses = ids => ids.forEach(k => walk.allowed.add(k));
   function walkStep(label) {
@@ -1624,6 +1625,11 @@
   const histQ = $('histQ'), histMenu = $('histMenu'), histScrim = $('histScrim'), histToggle = $('histToggle'), chatTitleEl = $('chatTitle'), crumbEl = $('crumb');
   let chats = [], cur = null, chatGen = 0, canStore = true;
   try { chats = JSON.parse(localStorage.getItem(STORE) || '[]'); if (!Array.isArray(chats)) chats = []; } catch (e) { chats = []; canStore = false; }
+  // Saved chats are data, not markup: this page wrote them, but nothing proves it. A chat of the wrong shape is left out, an
+  // odd id is replaced, and what is drawn from a turn is escaped where it is drawn (the trace goes through safeTrace)
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  chats = chats.filter(c => c && typeof c === 'object' && Array.isArray(c.turns) && c.turns.every(t => t && typeof t.q === 'string'));
+  chats.forEach(c => { if (!/^[a-z0-9]{1,40}$/i.test(c.id)) c.id = newId(); c.title = String(c.title || 'แชทใหม่'); c.updated = +c.updated || 0; });
   let uiPrefs = {};
   try { uiPrefs = JSON.parse(localStorage.getItem(UI_STORE) || '{}') || {}; } catch (e) { uiPrefs = {}; }
   const saveUi = () => { try { localStorage.setItem(UI_STORE, JSON.stringify(uiPrefs)); } catch (e) {} };
@@ -1640,7 +1646,7 @@
   }
   function saveTurn(turn) {
     if (!cur) {
-      cur = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: quickTitle(turn.q), created: Date.now(), updated: 0, turns: [] };
+      cur = { id: newId(), title: quickTitle(turn.q), created: Date.now(), updated: 0, turns: [] };
       chats.unshift(cur);
     }
     cur.turns.push(turn); cur.updated = Date.now();
@@ -1753,9 +1759,9 @@
   const qSnippet = (s, q) => { const a = Math.max(0, s.toLowerCase().indexOf(q.toLowerCase()) - 14); return (a ? '…' : '') + s.slice(a, a + 80); };
   function itemHtml(c, inner) {
     const on = cur && cur.id === c.id;
-    return `<li class="hist-item${on ? ' on' : ''}"><button type="button" class="hist-link" data-id="${c.id}"${on ? ' aria-current="page"' : ''}`
+    return `<li class="hist-item${on ? ' on' : ''}"><button type="button" class="hist-link" data-id="${esc(c.id)}"${on ? ' aria-current="page"' : ''}`
       + ` data-tip="${c.turns.length} คำถาม · ${whenLabel(c.updated)}" data-tip-side="right">${inner}</button>`
-      + `<button type="button" class="icon-btn hist-more" data-more="${c.id}" aria-haspopup="menu" aria-expanded="false" aria-label="ตัวเลือกของแชท ${esc(c.title)}">${ICON.more}</button></li>`;
+      + `<button type="button" class="icon-btn hist-more" data-more="${esc(c.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="ตัวเลือกของแชท ${esc(c.title)}">${ICON.more}</button></li>`;
   }
   function renderHistory() {
     closeMenu();
@@ -1826,11 +1832,27 @@
     // chats saved before titles were generated get a short one the first time they are opened
     autoTitle(c);
   }
+  // a saved trace is rebuilt from the few elements a trace is made of; anything else in it is dropped. DOMParser neither runs
+  // scripts nor loads anything
+  const TRACE_TAGS = new Set(['DIV', 'SPAN', 'BUTTON', 'OL', 'LI']);
+  function safeTrace(html) {
+    const copy = (from, to) => { from.childNodes.forEach(n => {
+      if (n.nodeType === Node.TEXT_NODE) { to.append(n.data); return; }
+      if (n.nodeType !== Node.ELEMENT_NODE || !TRACE_TAGS.has(n.tagName)) return;
+      const el = document.createElement(n.tagName), cls = (n.getAttribute('class') || '').replace(/[^\w -]/g, ''), k = n.getAttribute('data-cite');
+      if (cls) el.className = cls;
+      if (n.tagName === 'BUTTON') el.type = 'button';
+      if (k && Object.hasOwn(D.clauses, k)) el.dataset.cite = k;
+      if (n.getAttribute('aria-hidden') === 'true') el.setAttribute('aria-hidden', 'true');
+      to.append(copy(n, el));
+    }); return to; };
+    return copy(new DOMParser().parseFromString(String(html || ''), 'text/html').body, document.createDocumentFragment());
+  }
   function restoreTurn(t, i) {
     const userEl = userMsg(t.q, { t: i, h: history.length }, t.given);
     const m = aiMsg({ retry: true, note: t.note ? NOTE_SHOWN : '' });
     // traces saved by earlier versions name the search method; that part now shows only with the technical details
-    m.traceIn.innerHTML = (t.trace || '').replace(/ค้นข้อความ \(BM25\) คำค้น: ([^<]*)/, 'ข้อที่เกี่ยวข้อง<span class="tech-on"> ค้นด้วย BM25 คำค้น: $1</span>');
+    m.traceIn.replaceChildren(safeTrace(String(t.trace || '').replace(/ค้นข้อความ \(BM25\) คำค้น: ([^<]*)/, 'ข้อที่เกี่ยวข้อง<span class="tech-on"> ค้นด้วย BM25 คำค้น: $1</span>')));
     // before the rules' result was shown here, a turn kept only the plan's general status
     const fx = t.fx || { cap: 'สถานะทั่วไปของแผน', items: t.facts || [], table: null, carried: [] };
     drawFacts(m, fx);
@@ -2578,7 +2600,8 @@
 
   // #c=<chat id> opens a saved chat, #<question id> a sample question on the graph
   function fromHash() {
-    const h = decodeURIComponent(location.hash.slice(1));
+    let h = '';
+    try { h = decodeURIComponent(location.hash.slice(1)); } catch (e) {}   // "#%"
     if (h.startsWith('c=')) {
       const id = h.slice(2);
       if (cur && cur.id === id) return;

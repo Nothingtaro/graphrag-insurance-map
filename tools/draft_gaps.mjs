@@ -266,8 +266,10 @@ function verify(dr, doc) {
 const py = s => {
   s = String(s ?? '');
   const q = s.includes("'") && !s.includes('"') ? '"' : "'";
-  return q + s.replace(/\\/g, '\\\\').replace(new RegExp(q, 'g'), '\\' + q).replace(/\n/g, '\\n') + q;
+  return q + s.replace(/\\/g, '\\\\').replace(new RegExp(q, 'g'), '\\' + q).replace(/\n/g, '\\n').replace(/\r/g, '\\r') + q;
 };
+// an id the model wrote, inside a Python comment: a line break in it would end the comment
+const word = s => String(s ?? '').replace(/[^\w.-]+/g, '_');
 const partsOf = b => (D.clauses[b] ? [b] : Object.keys(D.clauses).filter(k => base(k) === b));
 // build_data resolves a plain id to the first part of a split clause, so a later part needs "base@phrase"
 function pyRef(c, quotes) {
@@ -282,7 +284,7 @@ function pyRef(c, quotes) {
 const pyRefs = (n, quotes) => '[' + (n.clauses || []).map(c => `{'plans': None, 'ref': ${py(pyRef(c, quotes))}}`).join(',\n           ') + ']';
 
 function attachComment(dr, doc) {
-  const n = dr.node, a = dr.attach_to || {};
+  const n = dr.node, a = { plan: word((dr.attach_to || {}).plan), coverage: word((dr.attach_to || {}).coverage) };
   if (doc === 'CMI') return [`# graph_ext.CMI_NODES · cmi_grants() แขวน node ใหม่ที่ช่อง bi ให้เอง (attach_to: ${a.plan}/${a.coverage})`];
   const secs = new Set((n.clauses || []).map(section));
   const cells = plansOf(doc).flatMap(pl => Object.entries(D.grants[pl.id] || {})
