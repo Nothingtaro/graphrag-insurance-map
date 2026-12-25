@@ -1,6 +1,6 @@
 // The retrieval side of GraphRAG (no DOM): the graph tools as pure functions, and build(text), which assembles the JSON
 // context the page sends to Claude for one question. public/js/app.js runs it with hooks that move the graph on screen;
-// ingest/eval_route.mjs runs the same code with no-op hooks, so the eval measures what the page really sends.
+// eval/eval_route.mjs runs the same code with no-op hooks, so the eval measures what the page really sends.
 // Load in Node with new Function(src + ';return makeContext')().
 //
 // hooks (all optional): step(label) · allow(clauseIds) · search(bm25Result) · grant(plan, cov, status) · compare(cov)
@@ -41,7 +41,7 @@ function makeContext(D, deps) {
   const clauseOut = k => { const c = D.clauses[k]; return { clause_id: k, document: D.docs[c.doc].title, ref: c.ref, heading: headingOf(c), page: c.page,
     text: c.text.length > CLAUSE_CHAR_LIMIT ? c.text.slice(0, CLAUSE_CHAR_LIMIT) + '…' : c.text, meaning: c.plain }; };
   const detailOut = id => { const d = D.details[id]; return { id, type: KIND[d.kind], name: d.name, description: d.desc, exception_to: d.exceptionOf || null, clause_ids: d.clauses }; };
-  // B19 (ingest/interp_review.py): a reading accepted or confirmed is answered directly; "keep" still says what it depends on
+  // B19 (ingest/knowledge/interp_review.py): a reading accepted or confirmed is answered directly; "keep" still says what it depends on
   const needsConfirm = n => n.interp && (n.interp_status === 'keep' || !n.interp_status) ? (n.interp_note || n.interp) : null;
 
   // C3: a detail's template = its id without the document suffix; the same template is the same condition in another wording

@@ -1,6 +1,6 @@
 {
   "_doc": [
-    "E1 test set. Run: node ingest/eval_route.mjs",
+    "E1 test set. Run: node eval/eval_route.mjs",
     "plans: exact set the router must name (order ignored). covs / topics: each must be detected.",
     "flags: router flags that must be raised (ask_vehicle, not_bev, ev_no_variant, unknown_vehicle, oos). noflags: flags that must not be raised.",
     "qtype: question types that must be detected (covered, amount, compare, procedure, definition, deadline, recovery, rights, narrative, recommend).",
@@ -17,7 +17,7 @@
     {"id": "ev-05", "tag": "ev_model", "target": "A", "q": "เทสล่า ชาร์จไฟอยู่บ้านแล้วไฟไหม้ ประกันชั้นหนึ่งคุ้มไหม", "plans": ["ev1"], "covs": ["fire"], "clauses": ["ev1_s3_1"]},
     {"id": "ev-06", "tag": "ev_model", "target": "A", "q": "ที่ชาร์จติดผนังบ้านโดนขโมย ประกัน EV ชั้น 1 จ่ายไหม", "plans": ["ev1"], "covs": ["theft"], "clauses": ["ev1_s3_1", "ev1_s4_1"]},
     {"id": "ev-07", "tag": "ev_model", "target": "A", "q": "Aion Y Plus น้ำท่วม ชั้น1 จ่ายไหม", "plans": ["ev1"], "covs": ["flood"]},
-    {"id": "ev-08", "tag": "ev_model", "target": "A", "q": "Deepal S05 ชั้น 1 ค่าเสียหายส่วนแรกเท่าไหร่", "plans": ["p1", "ev1"], "flags": ["ask_vehicle"], "clauses": ["ev1_s4_4"], "_note": "S05 ขายในไทยทั้ง BEV และ REEV (ingest/vehicles.py)"},
+    {"id": "ev-08", "tag": "ev_model", "target": "A", "q": "Deepal S05 ชั้น 1 ค่าเสียหายส่วนแรกเท่าไหร่", "plans": ["p1", "ev1"], "flags": ["ask_vehicle"], "clauses": ["ev1_s4_4"], "_note": "S05 ขายในไทยทั้ง BEV และ REEV (ingest/knowledge/vehicles.py)"},
     {"id": "ev-09", "tag": "ev_model", "target": "A", "q": "บีวายดี ซีล ประกันประเภท 1 แบตเตอรี่ใช้มา 4 ปี เปลี่ยนทั้งชุดได้กี่เปอร์เซ็นต์", "plans": ["ev1"], "clauses": ["ev1_s4_2_2", "ev1_s3_2_3"]},
     {"id": "ev-10", "tag": "ev_model", "target": "A", "q": "ORA Good Cat ชั้น 3 ชนท้ายรถคนอื่น จ่ายค่าซ่อมรถเขาไหม", "plans": ["ev3"], "covs": ["pd"]},
     {"id": "ev-11", "tag": "ev_model", "target": "A", "q": "Volvo EX30 ประกันชั้น 1 คนขับเมาแล้วชนรถคนอื่น", "plans": ["ev1"]},

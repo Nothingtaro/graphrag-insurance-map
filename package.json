@@ -5,7 +5,8 @@
   "main": "server.mjs",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
-    "eval": "node ingest/eval_route.mjs --strict"
+    "eval": "node eval/eval_route.mjs --strict",
+    "test": "node eval/run_all.mjs"
   },
   "engines": {
     "node": ">=22.9.0"

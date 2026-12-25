@@ -70,7 +70,7 @@ FIRE = "รถยนต์ไฟไหม้"
 CHARGER_OUT = "ไม่คุ้มครองความสูญหายหรือไฟไหม้ของเครื่องชาร์จรถยนต์ไฟฟ้า"
 BATT_REPAIR = "ไฟไหม้อันเป็นผลจากการซ่อมหรือการดัดแปลงสภาพแบตเตอรี่"
 BATT_TABLE = "ตารางอัตราการชดใช้ค่าสินไหมทดแทนแบตเตอรี่รถยนต์ไฟฟ้ากรณีเปลี่ยนแบตเตอรี่รถยนต์ไฟฟ้าใหม่ทั้งชุด"
-# definition of "รถยนต์" in the EV wordings: battery-electric only (used by the vehicle router, see ingest/vehicles.py)
+# definition of "รถยนต์" in the EV wordings: battery-electric only (used by the vehicle router, see ingest/knowledge/vehicles.py)
 TOTAL_PLAIN = "รถเสียหายสิ้นเชิงจ่ายเต็มทุนในตาราง ถ้าทุนประกันตั้งแต่ 80% ของมูลค่ารถขึ้นไป ต้องโอนรถให้บริษัท"
 TYRE_PLAIN = "ยางฉีกหรือระเบิดอย่างเดียวไม่คุ้มครอง แต่ถ้าส่วนอื่นของรถเสียหายในเวลาเดียวกัน ค่ายางคุ้มครองด้วย"
 EV_ONLY = "ขับเคลื่อนด้วยพลังงานไฟฟ้าจากแบตเตอรี่เท่านั้น"
@@ -723,7 +723,7 @@ def terms() -> dict:
 
 # Preset questions: fixed answers from the graph, no LLM. `textOnly` describes what BM25 alone
 # returns for the label, and `bm25` states that claim in checkable form: build_data.py runs
-# `node ingest/check_bm25.mjs --verify`, which fails when the corpus or a label changes the result.
+# `node eval/check_bm25.mjs --verify`, which fails when the corpus or a label changes the result.
 QUESTIONS = [
     {"id": "q-flood", "label": "ประเภท 2+ คุ้มครองน้ำท่วมไหม", "verdict": "N", "verdictLabel": "ไม่คุ้มครอง",
      "answer": "ประเภท 2+ จ่ายค่าซ่อมรถเราเฉพาะกรณีชนกับยานพาหนะทางบกและแจ้งคู่กรณีได้ น้ำท่วมไม่เข้าเงื่อนไขนี้ เว้นแต่ซื้อเอกสารแนบท้ายคุ้มครองภัยน้ำท่วมเพิ่มไว้",

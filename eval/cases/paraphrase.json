@@ -1,7 +1,7 @@
 {
   "_doc": [
-    "M2 paraphrase set. Run: node ingest/eval_retrieval.mjs --paraphrase",
-    "Each item asks the same thing as an E1 question (source, ingest/eval/questions.json) in other words, the way another user might type it.",
+    "M2 paraphrase set. Run: node eval/eval_retrieval.mjs --paraphrase",
+    "Each item asks the same thing as an E1 question (source, eval/cases/questions.json) in other words, the way another user might type it.",
     "expect: labels the router must find. plans / covs / topics come from the source question's E1 labels.",
     "events / factors / definitions are what the router finds on the source question, kept only where reading the node confirms it fits (e.g. sc-04's evt_hit_pedestrian is dropped: 'ชนคนอื่น' does not say a pedestrian).",
     "A label passes when every expected id is found; extra ids are reported but do not fail (recall, not precision).",

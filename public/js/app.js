@@ -18,7 +18,7 @@
   const topic = id => TOPICS.find(t => t.id === id);
   const termOf = (pid, tid) => (TERMS[pid] || {})[tid];
   const topicsFor = pid => TOPICS.filter(t => termOf(pid, t.id));
-  // routing (route.js), text search (search.js) and retrieval (context.js) are DOM-free and shared with ingest/*.mjs
+  // routing (route.js), text search (search.js) and retrieval (context.js) are DOM-free and shared with eval/*.mjs
   const RT = makeRouter(D), SX = makeSearch(D);
   const RL = makeRules(D), CX = makeContext(D, { router: RT, search: SX, rules: RL });
   // what the chat has established so far (car, plan, what happened, facts): fills in follow-up questions
@@ -936,7 +936,7 @@
     qsEl.appendChild(b);
   });
 
-  // routing lives in route.js (shared with ingest/eval_route.mjs)
+  // routing lives in route.js (shared with eval/eval_route.mjs)
   const { norm, resolvePlan, resolveCov, resolveTopic, route } = RT;
 
   const { bm25 } = SX;

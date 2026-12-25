@@ -115,7 +115,7 @@ async function handleMessages(req, res) {
 
 // POST /api/feedback  one rating snapshot per call  ->  appended to feedback/feedback.jsonl
 // The log is append-only: a changed or withdrawn rating is a new line with the same fb_id; readers keep the last one
-// (ingest/feedback_report.mjs). Fields are checked and capped so a bad client cannot write junk or huge lines.
+// (tools/feedback_report.mjs). Fields are checked and capped so a bad client cannot write junk or huge lines.
 const FEEDBACK_LOG = process.env.GRAPHRAG_FEEDBACK_LOG || path.join(here, 'feedback', 'feedback.jsonl');
 const FB_REASONS = new Set(['wrong_fact', 'off_topic', 'bad_cite', 'incomplete', 'unclear', 'other']);
 const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';

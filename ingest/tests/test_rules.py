@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "knowledge"))
 import rules  # noqa: E402
 
 DATA_JS = HERE.parent / "public" / "js" / "data.js"

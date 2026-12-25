@@ -1,8 +1,8 @@
-// Grades whole answers against ingest/eval/answers.json: questions with a gold answer written from the policy text.
-//   node ingest/eval_answer.mjs [--strict] [--verbose]     no LLM call: tests the set and the grader themselves
-//   node --env-file=.env ingest/eval_answer.mjs --run [--model id] [--only id,id]     PAID: Claude answers, then grading
-//   node ingest/eval_answer.mjs --run --dry                what --run would send, without calling Claude
-//   node ingest/eval_answer.mjs --grade <file>             grades saved answers again, without calling Claude
+// Grades whole answers against eval/cases/answers.json: questions with a gold answer written from the policy text.
+//   node eval/eval_answer.mjs [--strict] [--verbose]     no LLM call: tests the set and the grader themselves
+//   node --env-file=.env eval/eval_answer.mjs --run [--model id] [--only id,id]     PAID: Claude answers, then grading
+//   node eval/eval_answer.mjs --run --dry                what --run would send, without calling Claude
+//   node eval/eval_answer.mjs --grade <file>             grades saved answers again, without calling Claude
 // 1. every gold answer passes its own grading, and the same answer with one thing broken does not
 //    also: the evidence sent for each question holds every clause text exactly once
 // 2. where the gold and the page's rules disagree, or the evidence sent to Claude misses the gold clause (to look at, not a failure)
@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { D, CK, PR, play } from './chat_replay.mjs';
 
-export const cases = JSON.parse(fs.readFileSync(new URL('eval/answers.json', import.meta.url), 'utf8'));
+export const cases = JSON.parse(fs.readFileSync(new URL('cases/answers.json', import.meta.url), 'utf8'));
 const CITE = /\[\[\s*([a-z0-9_]+)\s*\]\]/gi;
 const cited = t => [...new Set([...t.matchAll(CITE)].map(m => m[1]))];
 const like = (id, pat) => pat.endsWith('*') ? id.startsWith(pat.slice(0, -1)) : id === pat;
@@ -62,7 +62,7 @@ export function messages(c, x = evidence(c)) {
 }
 
 // ---------- --run / --grade: answers Claude writes ----------
-const OUT = new URL('out/', import.meta.url);
+const OUT = new URL('../out/eval/', import.meta.url), RAW = new URL('../out/answers/', import.meta.url);
 // USD per million tokens [input, output], prompts up to 100K tokens
 const PRICE = { 'claude-haiku-5-5': [0.1, 0.5], 'claude-sonnet-5-5': [2, 10], 'claude-opus-5-5': [4, 20] };
 
@@ -120,18 +120,18 @@ if (isMain && (args.includes('--run') || args.includes('--grade'))) {
     const chars = list.map(c => messages(c).reduce((s, m) => s + m.content.length, 0));
     console.log(`จะส่ง ${list.length} ข้อ ให้ ${model} · รวม ${chars.reduce((a, b) => a + b, 0).toLocaleString('en-US')} ตัวอักษร · ยาวสุด ${Math.max(...chars).toLocaleString('en-US')} · ยังไม่ได้เรียก Claude`);
   } else {
-    fs.mkdirSync(OUT, { recursive: true });
+    [OUT, RAW].forEach(d => fs.mkdirSync(d, { recursive: true }));
     let saved;
     if (args.includes('--grade')) saved = JSON.parse(fs.readFileSync(opt('--grade'), 'utf8'));
     else {
       saved = await run(list, model);
-      const f = new URL(`answers_${saved.at.replace(/[:.]/g, '-')}.json`, OUT);
+      const f = new URL(`answers_${saved.at.replace(/[:.]/g, '-')}.json`, RAW);
       fs.writeFileSync(f, JSON.stringify(saved, null, 1));
       console.log('คำตอบดิบ', fileURLToPath(f));
     }
     const r = report(saved);
     fs.writeFileSync(new URL('eval_answer.md', OUT), r.text);
-    console.log(r.head + '\nเขียน ingest/out/eval_answer.md');
+    console.log(r.head + '\nเขียน out/eval/eval_answer.md');
   }
 } else if (isMain) {
   const verbose = args.includes('--verbose');

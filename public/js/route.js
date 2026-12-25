@@ -1,5 +1,5 @@
 // Question routing: which plans, coverages and policy topics a question names.
-// No DOM in here, so ingest/eval_route.mjs runs exactly the code the page runs.
+// No DOM in here, so eval/eval_route.mjs runs exactly the code the page runs.
 // Loaded before app.js; app.js calls makeRouter(DATA).
 // eslint-disable-next-line no-unused-vars
 function makeRouter(D) {
@@ -123,7 +123,7 @@ function makeRouter(D) {
   }
 
   // ---------- which car: the EV wordings cover battery-electric cars only (หมวด 1 ข้อ 2) ----------
-  // DATA.vehicles comes from ingest/vehicles.py; aliases are lowercase without spaces, longest match wins.
+  // DATA.vehicles comes from ingest/knowledge/vehicles.py; aliases are lowercase without spaces, longest match wins.
   const VEH = D.vehicles || { brands: [], models: [], definition: {} };
   const ALIASES = [...VEH.models.map(v => ['model', v]), ...VEH.brands.map(v => ['brand', v])]
     .flatMap(([kind, v]) => v.alias.map(a => ({ a, kind, v }))).sort((x, y) => y.a.length - x.a.length);

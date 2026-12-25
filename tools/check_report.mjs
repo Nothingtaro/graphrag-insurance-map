@@ -1,12 +1,12 @@
 // Summarises what the answer checker found while the app was used (server.mjs, POST /api/checks -> feedback/checks.jsonl).
-//   node ingest/check_report.mjs [--log <path>]     -> ingest/out/checks.md (+ short summary on stdout)
+//   node tools/check_report.mjs [--log <path>]     -> out/reports/checks.md (+ short summary on stdout)
 // The log has no question or answer text. The link opens the chat in the browser it was asked in.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
-import { D } from './chat_replay.mjs';
+import { D } from '../eval/chat_replay.mjs';
 
 const args = process.argv.slice(2), at = args.indexOf('--log');
 const LOG = at >= 0 ? args[at + 1] : new URL('../feedback/checks.jsonl', import.meta.url);
-const OUT = new URL('out/checks.md', import.meta.url), PORT = process.env.PORT || 5273;
+const OUT = new URL('../out/reports/checks.md', import.meta.url), PORT = process.env.PORT || 5273;
 const KINDS = new Function(readFileSync(new URL('../public/js/check.js', import.meta.url), 'utf8') + ';return makeChecker.KINDS')();
 if (!existsSync(LOG)) { console.log('ยังไม่มีผลตรวจ (ไม่พบ feedback/checks.jsonl) ถามในแชทก่อนอย่างน้อยหนึ่งคำถาม'); process.exit(0); }
 
@@ -28,6 +28,6 @@ rows.filter(high).reverse().slice(0, 50).forEach(r => {
   L.push(`### ${new Date(r.ts).toLocaleString('sv-SE').slice(0, 16)} · ${r.plans.map(p => name(D.plans, p)).join(', ') || 'ทุกแผน'} · ${r.covs.map(c => name(D.coverages, c)).join(', ') || 'เรื่องทั่วไป'}`, '',
     `[เปิดแชท](http://localhost:${PORT}/#c=${r.chat_id}) คำตอบที่ ${r.turn} · ${r.model || '?'}`, '', ...r.flags.map(f => `- **${KINDS[f.kind] || f.kind}** ${f.about}: ${f.note}`), '');
 });
-mkdirSync(new URL('out/', import.meta.url), { recursive: true });
+mkdirSync(new URL('../out/reports/', import.meta.url), { recursive: true });
 writeFileSync(OUT, L.join('\n') + '\n', 'utf8');
-console.log(L[2] + '\nรายงาน ingest/out/checks.md');
+console.log(L[2] + '\nรายงาน out/reports/checks.md');

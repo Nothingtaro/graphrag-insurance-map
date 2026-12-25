@@ -61,7 +61,7 @@ Compiled 2026-11-14 (14 พ.ย. 2569).  Review when new models launch, especial
 are BEV-only in Thailand today (Deepal S07, Avatr, Xpeng X9, Leapmotor C10, Wuling Darion, BYD Atto 2, Porsche
 Cayenne Electric).
 
-Self-check: python -I ingest/vehicles.py
+Self-check: python -I ingest/knowledge/vehicles.py
 """
 from __future__ import annotations
 

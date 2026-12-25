@@ -1,15 +1,15 @@
 // Reads the answer-feedback log written by server.mjs (POST /api/feedback) and summarises it.
-//   node ingest/feedback_report.mjs              -> ingest/out/feedback.md (+ short summary on stdout)
-//   node ingest/feedback_report.mjs --to-eval    also drafts test cases from thumbs-down into ingest/eval/candidates.json
-//   node ingest/feedback_report.mjs --log <path> read another log (default feedback/feedback.jsonl)
+//   node tools/feedback_report.mjs              -> out/reports/feedback.md (+ short summary on stdout)
+//   node tools/feedback_report.mjs --to-eval    also drafts test cases from thumbs-down into eval/cases/candidates.json
+//   node tools/feedback_report.mjs --log <path> read another log (default feedback/feedback.jsonl)
 // The log is append-only: each line is a snapshot of one rating; the last line per fb_id wins, and rating null means withdrawn.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 const logArg = args.indexOf('--log');
 const LOG = logArg >= 0 ? args[logArg + 1] : new URL('../feedback/feedback.jsonl', import.meta.url);
-const OUT = new URL('out/feedback.md', import.meta.url);
-const CAND = new URL('eval/candidates.json', import.meta.url);
+const OUT = new URL('../out/reports/feedback.md', import.meta.url);
+const CAND = new URL('../eval/cases/candidates.json', import.meta.url);
 const REASON = { wrong_fact: 'ข้อมูลผิด', off_topic: 'ไม่ตอบสิ่งที่ถาม', bad_cite: 'อ้างข้อในกรมธรรม์ไม่ตรง', incomplete: 'ตอบไม่ครบ', unclear: 'เข้าใจยากหรือยาวเกินไป', other: 'อื่น ๆ' };
 const KIND = { llm: 'AI', preset: 'คำตอบตั้งต้น', oos: 'นอกขอบเขต' };
 
@@ -59,13 +59,13 @@ down.sort((a, b) => String(b.ts).localeCompare(String(a.ts))).forEach(r => {
   L.push(`- คำตอบ: ${clip(r.answer, 400)}`, '');
 });
 if (!down.length) L.push('ยังไม่มี');
-mkdirSync(new URL('out/', import.meta.url), { recursive: true });
+mkdirSync(new URL('../out/reports/', import.meta.url), { recursive: true });
 writeFileSync(OUT, L.join('\n') + '\n');
-console.log(`feedback: ${rows.length} คำตอบ · 👍 ${up.length} · 👎 ${down.length} → ingest/out/feedback.md`);
+console.log(`feedback: ${rows.length} คำตอบ · 👍 ${up.length} · 👎 ${down.length} → out/reports/feedback.md`);
 
 // draft E1 cases from thumbs-down: the router's output at the time is the starting point; a person decides what is right
 if (args.includes('--to-eval')) {
-  const known = new Set(JSON.parse(readFileSync(new URL('eval/questions.json', import.meta.url), 'utf8')).questions.map(q => q.q.trim()));
+  const known = new Set(JSON.parse(readFileSync(new URL('../eval/cases/questions.json', import.meta.url), 'utf8')).questions.map(q => q.q.trim()));
   let prev = { _doc: [], candidates: [] };
   if (existsSync(CAND)) prev = JSON.parse(readFileSync(CAND, 'utf8'));
   const have = new Set(prev.candidates.map(c => c.from_feedback));
@@ -75,8 +75,8 @@ if (args.includes('--to-eval')) {
     _why: [(r.reasons || []).map(k => REASON[k] || k).join(', '), r.comment].filter(Boolean).join(' — '),
     _todo: 'ตรวจ plans/covs ให้ถูกตามที่ควรเป็น เพิ่ม clauses/flags/qtype ถ้าต้องการ แล้วย้ายไป questions.json (ลบ from_feedback และฟิลด์ที่ขึ้นต้นด้วย _)'
   }));
-  prev._doc = ['ร่างข้อสอบ E1 จาก 👎 (node ingest/feedback_report.mjs --to-eval) ค่า plans/covs คือผลของ router ตอนนั้น ซึ่งอาจผิด ต้องแก้ด้วยมือก่อนย้ายเข้า questions.json'];
+  prev._doc = ['ร่างข้อสอบ E1 จาก 👎 (node tools/feedback_report.mjs --to-eval) ค่า plans/covs คือผลของ router ตอนนั้น ซึ่งอาจผิด ต้องแก้ด้วยมือก่อนย้ายเข้า questions.json'];
   prev.candidates.push(...fresh);
   writeFileSync(CAND, JSON.stringify(prev, null, 2) + '\n');
-  console.log(`ร่างข้อสอบใหม่ ${fresh.length} ข้อ (รวม ${prev.candidates.length}) → ingest/eval/candidates.json`);
+  console.log(`ร่างข้อสอบใหม่ ${fresh.length} ข้อ (รวม ${prev.candidates.length}) → eval/cases/candidates.json`);
 }

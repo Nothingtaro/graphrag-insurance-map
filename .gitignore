@@ -6,18 +6,15 @@ __pycache__/
 .venv/
 venv/
 
-# scratch, research, working notes and plans (kept locally, not published)
-presentation/
-research/
-docs/
+# research, working notes and plans (kept locally, not published)
+notes/
 PLAN.md
-kg/
 doc/external/
 ingest/fetch_sources.py
 
 # generated / runtime data
-ingest/out/
-ingest/eval/candidates.json
+out/
+eval/cases/candidates.json
 feedback/
 
 # embedding model for semantic search (downloaded, 570 MB)

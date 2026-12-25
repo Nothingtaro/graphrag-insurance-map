@@ -1,8 +1,8 @@
 // Runs the app's own BM25 (public/js/search.js) on the preset question
-// labels, so the `textOnly` notes in ingest/graph.py can be checked against the real corpus.
-//   node ingest/check_bm25.mjs            top 3 per question, restricted to the plans' documents (as the app does)
-//   node ingest/check_bm25.mjs --verify   check each question's `bm25` expectations; exit 1 on a mismatch
-//   node ingest/check_bm25.mjs "query"    any query over the whole corpus
+// labels, so the `textOnly` notes in ingest/knowledge/graph.py can be checked against the real corpus.
+//   node eval/check_bm25.mjs            top 3 per question, restricted to the plans' documents (as the app does)
+//   node eval/check_bm25.mjs --verify   check each question's `bm25` expectations; exit 1 on a mismatch
+//   node eval/check_bm25.mjs "query"    any query over the whole corpus
 //
 // Expectations (question.bm25 in graph.py), all against the top 3 hits the app shows:
 //   top: [clause ids]   each must be among the first `within` hits (a split clause matches any part)
@@ -37,7 +37,7 @@ if (arg === '--verify') {
     const bad = verify(q);
     if (bad.length) { failed++; console.log(`${q.id}: textOnly ไม่ตรงกับผลค้นจริง\n  - ${bad.join('\n  - ')}`); }
   });
-  console.log(failed ? `\n${failed} คำถามต้องแก้ textOnly หรือ bm25 ใน ingest/graph.py` : `textOnly ของ ${D.questions.length} คำถามตรงกับผลค้น BM25`);
+  console.log(failed ? `\n${failed} คำถามต้องแก้ textOnly หรือ bm25 ใน ingest/knowledge/graph.py` : `textOnly ของ ${D.questions.length} คำถามตรงกับผลค้น BM25`);
   process.exit(failed ? 1 : 0);
 } else if (arg) show(arg, bm25(arg, { top: 8 }));
 else D.questions.forEach(q => {

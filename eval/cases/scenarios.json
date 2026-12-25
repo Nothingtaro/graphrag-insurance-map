@@ -1,7 +1,7 @@
 {
   "_doc": [
-    "M3 scenario set. Run: node ingest/eval_rules.mjs [--strict] [--fail]",
-    "Written from the policy wording before the rules in ingest/rules.py, so the eval is not circular: `clauses` are the clauses that decide each case, `note` quotes the deciding words.",
+    "M3 scenario set. Run: node eval/eval_rules.mjs [--strict] [--fail]",
+    "Written from the policy wording before the rules in ingest/knowledge/rules.py, so the eval is not circular: `clauses` are the clauses that decide each case, `note` quotes the deciding words.",
     "plan / cov: the grant cell evaluated. facts: what is known about the case (fact ids from DATA.facts); anything not listed is unstated.",
     "expect.outcome: not_covered | excluded | covered | covered_with_conditions | depends.",
     "expect.deductible: total of the deductibles that certainly apply (THB). expect.missing_includes: facts that must be asked back. expect.applied_includes: details whose rule must fire.",

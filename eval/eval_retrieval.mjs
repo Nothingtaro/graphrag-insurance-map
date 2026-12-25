@@ -1,13 +1,13 @@
 // M1 + M2: retrieval and entity-linking metrics on the page's own code.
-//   node ingest/eval_retrieval.mjs                  M1: Recall@1/5/10 and MRR@10 of the text search on
-//                                                   ingest/eval/retrieval.json for every config in CONFIGS, writes
-//                                                   ingest/out/eval_retrieval.md
-//   node ingest/eval_retrieval.mjs --config base    list the misses of another config (default DEFAULT_CONFIG)
-//   node ingest/eval_retrieval.mjs --paraphrase     M2: router labels on ingest/eval/paraphrase.json against `expect`,
-//                                                   plus B1 (nodeSearch) variants, writes ingest/out/eval_paraphrase.md
-//   node ingest/eval_retrieval.mjs --context        D1 on M1: what build() puts in front of the model for each query,
+//   node eval/eval_retrieval.mjs                  M1: Recall@1/5/10 and MRR@10 of the text search on
+//                                                   eval/cases/retrieval.json for every config in CONFIGS, writes
+//                                                   out/eval/eval_retrieval.md
+//   node eval/eval_retrieval.mjs --config base    list the misses of another config (default DEFAULT_CONFIG)
+//   node eval/eval_retrieval.mjs --paraphrase     M2: router labels on eval/cases/paraphrase.json against `expect`,
+//                                                   plus B1 (nodeSearch) variants, writes out/eval/eval_paraphrase.md
+//   node eval/eval_retrieval.mjs --context        D1 on M1: what build() puts in front of the model for each query,
 //                                                   with and without subgraph pruning (gold citable / gold sent with its
-//                                                   text / context size), writes ingest/out/eval_context.md
+//                                                   text / context size), writes out/eval/eval_context.md
 //   --json                                          print a machine-readable summary on stdout instead of the text one
 // Exits 2 when a gold clause, plan, source question or expected node id does not exist (like eval_route.mjs).
 //
@@ -52,7 +52,7 @@ const today = new Date().toISOString().slice(0, 10);
 const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '-';
 const f2 = x => x.toFixed(2);
 const cell = s => String(s).replace(/\|/g, '/').replace(/\n/g, ' ');
-const write = (name, lines) => { mkdirSync(new URL('out/', import.meta.url), { recursive: true }); writeFileSync(new URL('out/' + name, import.meta.url), lines.join('\n') + '\n'); };
+const write = (name, lines) => { mkdirSync(new URL('../out/eval/', import.meta.url), { recursive: true }); writeFileSync(new URL('../out/eval/' + name, import.meta.url), lines.join('\n') + '\n'); };
 
 // ---------- validation (both files, every run) ----------
 const same = (hit, id) => hit === id || hit.startsWith(id + '_p');
@@ -65,9 +65,9 @@ const SHARED = ((D.meta || {}).corpus_only || []).filter(k => D.docs[k]);
 const docsOfPlans = ps => [...new Set(ps.map(planOf).filter(Boolean).map(p => p.doc))];
 const sharedWith = ds => SHARED.filter(k => !ds.includes(k) && (!D.docs[k].with || D.docs[k].with.some(d => ds.includes(d))));
 const scopeOfPlans = ps => { const ds = docsOfPlans(ps); return ds.length ? [...ds, ...sharedWith(ds)] : ds; };
-const RQ = readJson('eval/retrieval.json').queries;
-const PQ = readJson('eval/paraphrase.json').items;
-const E1 = readJson('eval/questions.json').questions;
+const RQ = readJson('cases/retrieval.json').queries;
+const PQ = readJson('cases/paraphrase.json').items;
+const E1 = readJson('cases/questions.json').questions;
 const bad = [];
 const dup = (list, what) => { const seen = new Set(); list.forEach(x => { if (seen.has(x.id)) bad.push(`${what}: id ซ้ำ ${x.id}`); seen.add(x.id); }); };
 dup(RQ, 'retrieval'); dup(PQ, 'paraphrase');
@@ -157,7 +157,7 @@ function retrieval() {
 
   const H = '| config | R@1 | R@5 | R@10 | MRR@10 | ครบทุก gold@10 |', HS = '|---|---|---|---|---|---|';
   const L = [`# ผลชุดทดสอบ M1: การค้นข้อความ (${today})`, '',
-    `ชุดคำถาม ${RQ.length} ข้อ (ingest/eval/retrieval.json) · คำตอบอยู่ในส่วนที่ 2 ขึ้นไปของข้อที่ถูกแบ่ง ${nPart2} ข้อ (${pct(nPart2, RQ.length)})`,
+    `ชุดคำถาม ${RQ.length} ข้อ (eval/cases/retrieval.json) · คำตอบอยู่ในส่วนที่ 2 ขึ้นไปของข้อที่ถูกแบ่ง ${nPart2} ข้อ (${pct(nPart2, RQ.length)})`,
     'นับว่าเจอเมื่อ clause ที่ถูกต้องอย่างน้อยหนึ่งข้ออยู่ใน k อันดับแรก (gold ที่เป็นเลขข้อหลักนับทุกส่วนของข้อนั้น) · MRR@10 = ค่าเฉลี่ยของ 1/อันดับแรกที่เจอ',
     `router จับแผนผิดเอกสาร ${scopeMiss.length} ข้อ · ไม่จับแผนเลย (ค้นทุกเอกสาร) ${noPlan} ข้อ`, ''];
   MODES.forEach(([mode, name]) => {
@@ -198,7 +198,7 @@ function retrieval() {
     ` · เอกสารประกอบ ${shIx.length} ข้อ อยู่ในผลค้นที่ส่ง (5+${sm}) ${shGot}/${shIx.length}`);
   out(`\nไม่เจอใน 5 อันดับแรก (${pick}, filtered): ${misses.length}`);
   misses.forEach(({ q, i, m }) => out(`  ${q.id.padEnd(7)} ${q.q}\n          gold ${q.gold.join(', ')} · อันดับ ${MODES.map(([md]) => m[md].rank || '-').join('/')} · plans [${routed[i].r.plans}] · ได้ ${m.filtered.hits.slice(0, 3).join(', ')}`));
-  out('\nเขียน ingest/out/eval_retrieval.md');
+  out('\nเขียน out/eval/eval_retrieval.md');
 }
 
 // ---------- M2 ----------
@@ -260,7 +260,7 @@ function paraphrase() {
 
   const failRows = rows.filter(x => Object.values(x.res).some(v => !v.ok));
   const L = [`# ผลชุดทดสอบ M2: ถามคำถามเดิมด้วยคำอื่น (${today})`, '',
-    `${PQ.length} ข้อ จากคำถาม E1 ${new Set(PQ.map(p => p.source)).size} ข้อ (ingest/eval/paraphrase.json) · ผ่านทุกป้าย ${okAll}/${PQ.length} (${pct(okAll, PQ.length)})`,
+    `${PQ.length} ข้อ จากคำถาม E1 ${new Set(PQ.map(p => p.source)).size} ข้อ (eval/cases/paraphrase.json) · ผ่านทุกป้าย ${okAll}/${PQ.length} (${pct(okAll, PQ.length)})`,
     'ผ่านป้ายหนึ่งชนิดเมื่อ router จับ id ที่คาดไว้ได้ครบ (จับเกินไม่นับว่าตก แต่แผนที่เกินแสดงแยกไว้)', '',
     '| ชนิดป้าย | ข้อที่ผ่าน | id ที่จับได้ |', '|---|---|---|',
     ...typeStats.map(s => `| ${s.t} | ${s.ok}/${s.n} (${pct(s.ok, s.n)}) | ${s.hit}/${s.ids} (${pct(s.hit, s.ids)}) |`), '',
@@ -293,7 +293,7 @@ function paraphrase() {
   out(`B1 (ข้อที่ router ไม่จับเหตุการณ์/ปัจจัย ${noEFn}): router ${base.hit}/${base.want}` + variants.map(v => ` · ${v.id} ${v.rec.hit}/${v.rec.want} (ถูก ${v.j.right} ผิด ${v.j.wrong} เกิน ${v.j.spurious})`).join(''));
   out(`\nไม่ผ่าน ${failRows.length}:`);
   failRows.forEach(x => out(`  ${x.p.id.padEnd(11)} ${x.p.q}\n              ขาด ${Object.entries(x.res).filter(([, v]) => !v.ok).map(([t, v]) => t + ':' + v.miss.join(',')).join('; ')}`));
-  out('\nเขียน ingest/out/eval_paraphrase.md');
+  out('\nเขียน out/eval/eval_paraphrase.md');
 }
 
 // ---------- D1 on M1 ----------
@@ -317,7 +317,7 @@ function context() {
   const lost = RQ.filter((q, i) => rows[i].full.text && !rows[i].pruned.text);
   const gained = RQ.filter((q, i) => !rows[i].full.text && rows[i].pruned.text);
   const L = [`# ผลชุดทดสอบ M1 แบบครบทาง: context ที่ส่งให้โมเดล (${today})`, '',
-    `${RQ.length} คำถาม (ingest/eval/retrieval.json) · ผ่าน build() ของหน้าเว็บทั้งเส้น (router, กราฟ, BM25, rules)`,
+    `${RQ.length} คำถาม (eval/cases/retrieval.json) · ผ่าน build() ของหน้าเว็บทั้งเส้น (router, กราฟ, BM25, rules)`,
     'อ้างได้ = gold clause อยู่ใน allowlist ของ citation · ส่งพร้อมข้อความ = ข้อความของ gold clause อยู่ใน context', '',
     '| วิธี | อ้างได้ | ส่งพร้อมข้อความ | context เฉลี่ย | มัธยฐาน | สูงสุด |', '|---|---|---|---|---|---|',
     ...VARIANTS.map(([id, label]) => { const x = S[id]; return `| ${label} | ${x.cite}/${RQ.length} (${pct(x.cite, RQ.length)}) | ${x.text}/${RQ.length} (${pct(x.text, RQ.length)}) | ${x.avg.toLocaleString('en')} | ${x.p50.toLocaleString('en')} | ${x.max.toLocaleString('en')} |`; }), '',
@@ -334,5 +334,5 @@ function context() {
   VARIANTS.forEach(([id, label]) => { const x = S[id]; out(`${label.padEnd(28)} อ้างได้ ${x.cite}/${RQ.length} · ส่งพร้อมข้อความ ${x.text}/${RQ.length} · context เฉลี่ย ${x.avg} มัธยฐาน ${x.p50} สูงสุด ${x.max}`); });
   out(`ตัดแล้วเสีย ${lost.length}: ${lost.map(q => q.id).join(' ')} · ได้เพิ่ม ${gained.length}: ${gained.map(q => q.id).join(' ')}`);
   L.slice(-6).forEach(l => out(l));
-  out('\nเขียน ingest/out/eval_context.md');
+  out('\nเขียน out/eval/eval_context.md');
 }

@@ -1,16 +1,16 @@
 // E2: ask Claude to DRAFT graph nodes for the policy chunks that no node cites yet
 // (the "real gaps" of gap_report.mjs), check every draft mechanically, and write a review sheet for a human.
 // Drafts are never merged into the graph: a reviewer copies the accepted ones into graph.py / graph_ext.py by hand.
-//   node --env-file=.env ingest/draft_gaps.mjs             every document, one API call per document (about 10)
-//   node --env-file=.env ingest/draft_gaps.mjs --doc CMI   one document; merged into the existing output
-//   node ingest/draft_gaps.mjs --dry [--doc T1]            build the prompts, print size and cost estimate, no API call
+//   node --env-file=.env tools/draft_gaps.mjs             every document, one API call per document (about 10)
+//   node --env-file=.env tools/draft_gaps.mjs --doc CMI   one document; merged into the existing output
+//   node tools/draft_gaps.mjs --dry [--doc T1]            build the prompts, print size and cost estimate, no API call
 //                                                          (with --doc it also prints that document's prompt)
 //   --effort low|medium|high                               thinking effort (default medium)
 //   --model claude-opus-5-5                                another model (default claude-haiku-5-5, the cheapest; must be in PRICES)
-//   node ingest/draft_gaps.mjs --selftest                  run the checks on made-up good and bad drafts, no API call
-//   node ingest/draft_gaps.mjs --recheck [--doc T1]        re-run the checks and rewrite both files from the saved drafts
+//   node tools/draft_gaps.mjs --selftest                  run the checks on made-up good and bad drafts, no API call
+//   node tools/draft_gaps.mjs --recheck [--doc T1]        re-run the checks and rewrite both files from the saved drafts
 //                                                          (e.g. after data.js changed), no API call
-// Output: ingest/out/gap_drafts.json (every draft, verified or not, with the reasons) and ingest/out/gap_drafts.md.
+// Output: out/reports/gap_drafts.json (every draft, verified or not, with the reasons) and out/reports/gap_drafts.md.
 // Checks (deterministic): every quote is a substring of the gap chunk (whitespace removed, as build_data.squash does),
 // the node cites the gap chunk and otherwise only its neighbours, and kind / plan / coverage / topic ids exist in DATA.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -40,8 +40,8 @@ const PRICE = PRICES[MODEL];
 const priceFor = promptTokens => PRICE.long && promptTokens > PRICE.long.above ? PRICE.long : PRICE;
 // Claude Haiku 5.5 has no server-side fallback (a declined request stays declined); the refusal is recorded per document
 const FALLBACK = !/haiku/i.test(MODEL);
-const OUT_JSON = new URL('out/gap_drafts.json', import.meta.url);
-const OUT_MD = new URL('out/gap_drafts.md', import.meta.url);
+const OUT_JSON = new URL('../out/reports/gap_drafts.json', import.meta.url);
+const OUT_MD = new URL('../out/reports/gap_drafts.md', import.meta.url);
 
 // ---------------------------------------------------------------- gaps (same classification as gap_report.mjs)
 const citedBy = new Map();   // chunk id -> labels of the nodes that cite it
@@ -379,7 +379,7 @@ if (DRY) {
 const prev = existsSync(OUT_JSON) ? JSON.parse(readFileSync(OUT_JSON, 'utf8')) : null;
 const results = {};   // doc -> { drafts, run }
 if (RECHECK) {
-  if (!prev) { console.error('ยังไม่มี ingest/out/gap_drafts.json ให้ตรวจซ้ำ'); process.exit(2); }
+  if (!prev) { console.error('ยังไม่มี out/reports/gap_drafts.json ให้ตรวจซ้ำ'); process.exit(2); }
   for (const doc of RUN_DOCS.filter(d => prev.runs && prev.runs[d])) {
     results[doc] = { run: prev.runs[doc], drafts: prev.drafts.filter(e => e.doc === doc && e.proposal)
       .map(({ gap, quotes, proposal, reason, node, attach_to, confidence }) => ({ gap, quotes, proposal, reason, node, attach_to, confidence })) };
@@ -446,7 +446,7 @@ for (const [doc, { drafts, run }] of Object.entries(results)) {
   if (extra.length) run.note = `มีคำตอบเกินหรือซ้ำ ${extra.length} รายการ (ใช้รายการแรกของแต่ละ gap)`;
 }
 
-mkdirSync(new URL('out/', import.meta.url), { recursive: true });
+mkdirSync(new URL('../out/reports/', import.meta.url), { recursive: true });
 const done = new Set(Object.keys(results));
 const out = {
   note: 'ร่างจาก LLM สำหรับคนตรวจ ไม่ได้ merge เข้ากราฟ ต้องตรวจกับถ้อยคำในกรมธรรม์ก่อนนำไปใช้',
@@ -476,9 +476,9 @@ function renderMd(o) {
   const cnt = (rows, f) => rows.filter(f).length;
   const runCost = Object.values(o.runs).reduce((a, r) => a + (r.cost_usd || 0), 0);
   const L = ['# ร่าง node ปิดช่องว่างในกราฟ (ร่างจาก LLM ต้องตรวจก่อน merge)', '',
-    `> **ทุกรายการในไฟล์นี้เป็นร่างที่ LLM (\`${o.model}\`) เขียน ยังไม่มีคนตรวจ** ต้องเทียบกับถ้อยคำในกรมธรรม์ (PDF ใน \`doc/\`) ทีละข้อก่อนนำไปใส่ \`ingest/graph.py\` / \`ingest/graph_ext.py\` แล้วรัน \`build_data.py\` ให้ตรวจ reference อีกครั้ง`,
+    `> **ทุกรายการในไฟล์นี้เป็นร่างที่ LLM (\`${o.model}\`) เขียน ยังไม่มีคนตรวจ** ต้องเทียบกับถ้อยคำในกรมธรรม์ (PDF ใน \`doc/\`) ทีละข้อก่อนนำไปใส่ \`ingest/knowledge/graph.py\` / \`ingest/knowledge/graph_ext.py\` แล้วรัน \`build_data.py\` ให้ตรวจ reference อีกครั้ง`,
     '> "ผ่านการตรวจอัตโนมัติ" แปลว่า quote ทุกอันเป็นข้อความที่มีอยู่จริงใน chunk, node อ้าง chunk ที่เป็นช่องว่าง และ id ของแผน ความคุ้มครอง หัวข้อมีอยู่จริง **ไม่ได้แปลว่าสรุปถูกหรือครบ**', '',
-    `สร้างโดย \`node --env-file=.env ingest/draft_gaps.mjs\` · data.js ${o.data_built} · ${o.model} effort ${o.effort} · ค่า API รวม ${$(runCost)}`,
+    `สร้างโดย \`node --env-file=.env tools/draft_gaps.mjs\` · data.js ${o.data_built} · ${o.model} effort ${o.effort} · ค่า API รวม ${$(runCost)}`,
     `gap_report: ${o.gap_summary}`, '',
     '| เอกสาร | ช่องว่าง | detail | term | deadline | definition | none | ผ่าน | ไม่ผ่าน |', '|---|---|---|---|---|---|---|---|---|',
     ...docs.map(d => { const r = all.filter(e => e.doc === d);
@@ -525,7 +525,7 @@ const by = t => mine.filter(e => e.proposal === t).length;
 console.log(`\nประมวลผล ${mine.length} gaps ใน ${Object.keys(results).length} เอกสาร · detail ${by('detail')} · term ${by('term')} · deadline ${by('deadline')} · definition ${by('definition')} · none ${by('none')}`
   + `${mine.some(e => !e.proposal) ? ` · ไม่มีคำตอบ ${mine.filter(e => !e.proposal).length}` : ''}`);
 console.log(`ผ่านการตรวจ ${mine.filter(e => e.verified).length} · ไม่ผ่าน ${mine.filter(e => !e.verified).length}`);
-if (RECHECK) { console.log('ตรวจซ้ำจากร่างที่บันทึกไว้ ไม่ได้เรียก API · ไฟล์ ingest/out/gap_drafts.json, ingest/out/gap_drafts.md'); process.exit(0); }
+if (RECHECK) { console.log('ตรวจซ้ำจากร่างที่บันทึกไว้ ไม่ได้เรียก API · ไฟล์ out/reports/gap_drafts.json, out/reports/gap_drafts.md'); process.exit(0); }
 console.log(`tokens: input ${tot.input_tokens} · output ${tot.output_tokens} (รวม thinking) · cache write ${tot.cache_creation_input_tokens} · cache read ${tot.cache_read_input_tokens}`);
-console.log(`ค่าใช้จ่ายโดยประมาณ ${$(spent)} (ราคา ${MODEL}: in $${PRICE.in}/M, out $${PRICE.out}/M) · ไฟล์ ingest/out/gap_drafts.json, ingest/out/gap_drafts.md`);
+console.log(`ค่าใช้จ่ายโดยประมาณ ${$(spent)} (ราคา ${MODEL}: in $${PRICE.in}/M, out $${PRICE.out}/M) · ไฟล์ out/reports/gap_drafts.json, out/reports/gap_drafts.md`);
 if (failed) { console.error('\nหยุด: ' + failed); process.exit(1); }

@@ -1,14 +1,14 @@
-// M3: runs the page's own rule evaluator (public/js/rules.js) on ingest/eval/scenarios.json.
-//   node ingest/eval_rules.mjs            table + summary, writes ingest/out/eval_rules.md
-//   node ingest/eval_rules.mjs --fail     list only the failing scenarios
-//   node ingest/eval_rules.mjs --strict   exit 1 if a scenario without `target` fails (regression guard)
+// M3: runs the page's own rule evaluator (public/js/rules.js) on eval/cases/scenarios.json.
+//   node eval/eval_rules.mjs            table + summary, writes out/eval/eval_rules.md
+//   node eval/eval_rules.mjs --fail     list only the failing scenarios
+//   node eval/eval_rules.mjs --strict   exit 1 if a scenario without `target` fails (regression guard)
 // A scenario with `q` also runs the router (public/js/route.js) + factsFrom on it: the facts derived must include the scenario's.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 const js = new URL('../public/js/', import.meta.url);
 const D = new Function(readFileSync(new URL('data.js', js), 'utf8') + ';return DATA')();
 const R = new Function(readFileSync(new URL('route.js', js), 'utf8') + ';return makeRouter')()(D);
 const RL = new Function(readFileSync(new URL('rules.js', js), 'utf8') + ';return makeRules')()(D);
-const S = JSON.parse(readFileSync(new URL('eval/scenarios.json', import.meta.url), 'utf8')).scenarios;
+const S = JSON.parse(readFileSync(new URL('cases/scenarios.json', import.meta.url), 'utf8')).scenarios;
 
 // the set itself must be valid before anything is scored
 const known = id => Object.keys(D.clauses).some(k => k === id || k.startsWith(id + '_p'));
@@ -59,13 +59,13 @@ const lines = [`# ผลชุดทดสอบ M3: ตัวประเมิ
   '| กลุ่ม | ผ่าน |', '|---|---|', ...sum.map(x => `| ${x.t} | ${x.ok}/${x.n} |`), '',
   '| id | ช่อง | facts | ผล | ส่วนแรก | ถามกลับ | สถานะ | ปัญหา |', '|---|---|---|---|---|---|---|---|',
   ...rows.map(x => `| ${x.s.id} | ${x.s.plan}/${x.s.cov} | ${facts1(x.s.facts)} | ${x.r.outcome} | ${x.ded || ''} | ${x.miss.join(' ')} | ${x.fails.length ? 'ไม่ผ่าน' + (x.s.target ? ' (รอ: ' + x.s.target + ')' : '') : 'ผ่าน'} | ${x.fails.join('; ').replace(/\|/g, '/')} |`)];
-mkdirSync(new URL('out/', import.meta.url), { recursive: true });
-writeFileSync(new URL('out/eval_rules.md', import.meta.url), lines.join('\n') + '\n');
+mkdirSync(new URL('../out/eval/', import.meta.url), { recursive: true });
+writeFileSync(new URL('../out/eval/eval_rules.md', import.meta.url), lines.join('\n') + '\n');
 
 const show = args.includes('--fail') ? rows.filter(x => x.fails.length) : rows;
 show.forEach(x => console.log(`${x.fails.length ? '✗' : '✓'} ${x.s.id.padEnd(9)} ${(x.s.plan + '/' + x.s.cov).padEnd(10)} ${x.r.outcome.padEnd(24)} ${String(x.ded || '').padEnd(5)} ` +
   `[${facts1(x.s.facts)}]${x.miss.length ? ' ถาม: ' + x.miss.join(',') : ''}${x.s.target ? ' (target)' : ''}` +
   (x.fails.length ? '\n    - ' + x.fails.join('\n    - ') : '')));
 console.log('\n' + sum.map(x => `${x.t.padEnd(7)} ${x.ok}/${x.n}`).join('\n'));
-console.log(`\nรวม ${ok}/${rows.length} (${pct(ok, rows.length)}) · คำถาม→ข้อเท็จจริง ${qOk}/${withQ.length} · ไม่ผ่านโดยไม่มี target (regression): ${regress.length} · รายงาน ingest/out/eval_rules.md`);
+console.log(`\nรวม ${ok}/${rows.length} (${pct(ok, rows.length)}) · คำถาม→ข้อเท็จจริง ${qOk}/${withQ.length} · ไม่ผ่านโดยไม่มี target (regression): ${regress.length} · รายงาน out/eval/eval_rules.md`);
 if (args.includes('--strict') && regress.length) process.exit(1);

@@ -1,7 +1,7 @@
 // Checks an answer after Claude has written it, against the evidence it was given and the result of the rules.
 // Plain code, no model call: it finds what can be compared (citations, numbers, policy edition, covered or not), and
 // says nothing about the wording. For now the page only logs what it finds (POST /api/checks); nothing is shown.
-// No DOM in here, so ingest/eval_check.mjs runs exactly the code the page runs.
+// No DOM in here, so eval/eval_check.mjs runs exactly the code the page runs.
 //   check({ text, ctx, plans, covs, facts, ok, asked, prior }) -> { flags: [{ kind, level, about, note }], cited, numbers }
 //     ctx    evidence sent to Claude (null when it answered from the conversation alone)
 //     plans, covs, facts   what the question is about, as merged from the chat (plans [] = across plans)

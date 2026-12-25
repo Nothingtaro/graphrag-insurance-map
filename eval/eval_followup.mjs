@@ -1,6 +1,6 @@
 // Follow-up questions: runs the page's own route.js, situation.js and context.js over short conversations and checks what
 // the last message is answered with (plan, coverage, topic, stated facts). No LLM call.
-//   node ingest/eval_followup.mjs [--strict]     cases: ingest/eval/followup.json
+//   node eval/eval_followup.mjs [--strict]     cases: eval/cases/followup.json
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const play = turns => playAll(turns).at(-1);
 
 const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-const cases = JSON.parse(fs.readFileSync(path.join(here, 'eval', 'followup.json'), 'utf8'));
+const cases = JSON.parse(fs.readFileSync(path.join(here, 'cases', 'followup.json'), 'utf8'));
 let bad = 0;
 for (const c of cases) {
   const r = play(c.turns), err = [];

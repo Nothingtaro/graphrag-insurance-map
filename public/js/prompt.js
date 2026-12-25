@@ -1,5 +1,5 @@
 // What the page asks Claude: the rules, the retrieved data, how to write the answer, the question. No DOM in here, so
-// ingest/eval_answer.mjs --run sends exactly the message the page sends.
+// eval/eval_answer.mjs --run sends exactly the message the page sends.
 //   message({ text, ctx, table })   the last user message; without ctx = a follow-up answered from the conversation alone
 //   tidy(text)                      the answer with citations written the wrong way put right
 //   shown(cells, compared, carry)   the plan x coverage pairs shown next to the answer; asTable(list) = shown as a table

@@ -1,6 +1,6 @@
 {
   "_doc": [
-    "M1 retrieval set. Run: node ingest/eval_retrieval.mjs",
+    "M1 retrieval set. Run: node eval/eval_retrieval.mjs",
     "q: a colloquial question as a car owner would type it. Written without copying the policy wording, so the set does not favour lexical search.",
     "gold: every chunk that answers the question. A base id (no _pN) matches any part of that clause. Found by reading the graph and the clause text, never from BM25 results.",
     "plan: the plan the question names; the gold is in its document or in a corpus-only document that goes with it (laws, endorsements). No plan: the question names none. The oracle mode searches only the documents that hold the gold. type: coverage | exclusion | deductible | general | ev | definition | rider | law.",

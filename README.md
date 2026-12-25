@@ -150,8 +150,13 @@ public/
   js/prompt.js               The message sent to Claude: rules, retrieved data, how to write the answer (no DOM)
   js/check.js                Checks a finished answer against its evidence and the rules (no DOM)
   js/claude-local.js         Browser client for server.mjs
-ingest/                      Builds data.js from the PDFs, plus tests and eval sets (see ingest/README.md)
 doc/                         Source policy wordings, OIC forms cut from registrar orders (oic/), laws and regulations (law/)
+ingest/                      Turns the PDFs into data.js, with its unit tests (see ingest/README.md)
+  knowledge/                 The hand-written part: graph, rules, vehicle list, review of interpretations
+eval/                        Tests and measurements (see eval/README.md)
+  cases/                     Their questions and expected results
+tools/                       Reports on feedback, answer checks and clauses the graph does not cite yet
+out/                         Everything the scripts generate (not committed)
 assets/                      Screenshots used in this README
 ```
 
@@ -161,7 +166,7 @@ A Python pipeline in [`ingest/`](ingest/README.md) builds the graph from the PDF
 
 1. Extract: read the PDFs with PyMuPDF, repair broken Thai glyphs (duplicated tone marks, stray glyphs, zero-width spacing), recover tables and measure text quality. For the 2025 edition, the share of words found in a Thai dictionary rises from about 76% to 99.6%.
 2. Structure: split the pages into sections, clauses and chunks.
-3. Build: merge them with the hand-reviewed coverage graph (`ingest/graph.py`, `ingest/graph_ext.py`), check every reference and write `public/js/data.js`.
+3. Build: merge them with the hand-reviewed coverage graph (`ingest/knowledge/graph.py`, `ingest/knowledge/graph_ext.py`), check every reference and write `public/js/data.js`.
 
 You need Python 3.11 or newer. Use a virtual environment with the pinned versions, because another PyMuPDF version extracts the text differently and the build checks then fail.
 
@@ -170,13 +175,13 @@ python -m venv .venv
 source .venv/bin/activate                          # Windows: .venv\Scripts\activate
 pip install -r ingest/requirements.txt             # pymupdf, pythainlp (pinned)
 
-python -I ingest/extract.py                        # writes ingest/out/pages/*.json
+python -I ingest/extract.py                        # writes out/build/pages/*.json
 python -I ingest/build_data.py                     # writes public/js/data.js
 python -I -m unittest discover -s ingest/tests -v  # unit tests
-npm run eval                                       # question-understanding test, fails on regression
+npm test                                           # every free check at once
 ```
 
-With the pinned versions, a rebuild reproduces the committed `data.js` byte for byte. `ingest/out/` is generated and not committed.
+With the pinned versions, a rebuild reproduces the committed `data.js` byte for byte. `out/` is generated and not committed.
 
 The current dataset has 23 documents and 1,417 chunks. It covers 10 plans (Type 1, 2+, 3+, 2, 3, 4, EV Types 1 to 3, and Compulsory Motor Insurance) across 8 coverage topics, with 376 condition, exclusion, deductible, entitlement and note details, 29 deadlines and duties, and 12 general policy terms. Two of those terms come from the 46/2567 premium tariff rather than a policy wording: what the premium is worked out from, and which other discounts the tariff allows.
 Types 1, 2, 3, 2+, 3+ and the EV types are an insurer's published copies of the 1 January 2025 wordings. Type 4 and Compulsory Motor Insurance are the official OIC forms attached to registrar order 46/2567, which applies to every car from 1 January 2026. Two more documents from the same order are searched but have no column in the matrix: Type 4 sold together with Compulsory Motor Insurance, and endorsements ร.ย.04 to ร.ย.31, which include flood, natural disaster, hazardous goods and alcohol-free cover.
@@ -196,10 +201,10 @@ Each test loads the page's own `route.js`, `search.js`, `rules.js` and `context.
 | Context sent to Claude | The same 146 questions | The full text of the answering clause is in the final context, after pruning | 134/146 (plan wording 120/125, endorsements and laws 14/21) |
 | Condition rules | 72 scenarios, each a plan, a coverage and a set of facts | The rule evaluator returns the expected outcome (covered, covered with conditions, not covered, excluded or depends) and, where the scenario gives them, the expected deductible and follow-up question. For the 21 scenarios written as a question, the facts read from the question must match as well. | 72/72 |
 | Follow-up questions | 44 short conversations, written together with the code | The last message is answered with the expected plan, coverage, topic and facts, or starts no new search | 44/44 |
-| Answer checks | 17 answers Claude wrote, labelled by reading them against the policies, and 131 copies of the good ones with one thing broken on purpose | The checker flags what is wrong and stays quiet on the rest | Real answers: 2 of 2 faulty ones flagged, 0 false alarms. Broken copies: 123/131 |
+| Answer checks | 19 answers Claude wrote, labelled by reading them against the policies, and 131 copies of the good ones with one thing broken on purpose | The checker flags what is wrong and stays quiet on the rest | Real answers: 4 of 4 faulty ones flagged, 0 false alarms. Broken copies: 123/131 |
 | Graph consistency | The whole graph | The lint finds no place where the graph contradicts the policy text, such as a "not covered" cell that still carries a deductible | 0 errors |
 
-What changed the results (each script writes its full tables and ablations to `ingest/out/`):
+What changed the results (each script writes its full tables and ablations to `out/`):
 
 - Expanding the query with the graph's synonyms gave the largest single gain in clause search, 9 to 11 points of Recall@5. Adding the clause heading and section to the index added 6 points of Recall@1.
 - Pruning the subgraph makes the context 26% smaller on the clause-search questions and 37% smaller on the question-understanding set. The answering clause's text drops out for 2 of the 146 clause-search questions.
@@ -210,12 +215,13 @@ What changed the results (each script writes its full tables and ablations to `i
 Two caveats. The clause-search questions were written by someone who had seen the synonym lists, so the expansion gain may be optimistic. The pruning threshold and the limit of 3 hits from laws and endorsements were also tuned on those same questions.
 
 ```bash
-npm run eval                                  # question understanding, fails on regression (--ablate: context size per retrieval step)
-node ingest/eval_retrieval.mjs                # clause search per search config (--context: context sent to Claude, --paraphrase: reworded questions)
-node ingest/eval_rules.mjs --strict           # condition rules
-node ingest/lint_graph.mjs --strict           # graph consistency
-node ingest/eval_followup.mjs --strict        # follow-up questions
-node ingest/eval_check.mjs --strict           # answer checks
+npm test                                    # every check below that needs no API call, at once
+node eval/eval_route.mjs --strict           # question understanding, fails on regression (--ablate: context size per retrieval step)
+node eval/eval_retrieval.mjs                # clause search per search config (--context: context sent to Claude, --paraphrase: reworded questions)
+node eval/eval_rules.mjs --strict           # condition rules
+node eval/lint_graph.mjs --strict           # graph consistency
+node eval/eval_followup.mjs --strict        # follow-up questions
+node eval/eval_check.mjs --strict           # answer checks
 ```
 
 ## Answer feedback
@@ -223,8 +229,8 @@ node ingest/eval_check.mjs --strict           # answer checks
 Every answer has a thumbs up and a thumbs down button, and a thumbs down can include a reason and a comment. The server appends one JSON line per rating to `feedback/feedback.jsonl`, with the question, the answer, the cited clauses, the router output and the data version. It does not record who the user is. A rating that fails to send waits in the browser and is sent again later.
 
 ```bash
-node ingest/feedback_report.mjs             # writes a summary to ingest/out/feedback.md
-node ingest/feedback_report.mjs --to-eval   # turns thumbs-down answers into draft eval cases in ingest/eval/candidates.json
+node tools/feedback_report.mjs             # writes a summary to out/reports/feedback.md
+node tools/feedback_report.mjs --to-eval   # turns thumbs-down answers into draft eval cases in eval/cases/candidates.json
 ```
 
 ## Answer checks
@@ -235,13 +241,15 @@ After Claude finishes, `check.js` looks for things that plain code can compare. 
 - A number that is not in the evidence, or not in the clauses the answer cites.
 - "Covered" where the rules say it is not, the reverse, or a firm answer where the result still depends on a fact nobody stated.
 - A deductible that the rules do not give for the case described.
+- The driver's fault turned round: an answer that says the car is covered if the driver was careless, where the rules say the opposite.
+- A number without its unit ("within 12 of the accident").
 
-It cannot judge the reasoning, or notice a number swapped for another one from the same clause, such as two rows of the battery table. The 17 test answers were read while the checks were being written, so 0 false alarms is not an independent measurement.
+It cannot judge the reasoning, or notice a number swapped for another one from the same clause, such as two rows of the battery table. The 19 test answers were read while the checks were being written, so 0 false alarms is not an independent measurement.
 
 Nothing is shown in the chat yet. The server appends the findings to `feedback/checks.jsonl` without the question or the answer, and the report links back to the chat in your browser.
 
 ```bash
-node ingest/check_report.mjs                # writes a summary to ingest/out/checks.md
+node tools/check_report.mjs                # writes a summary to out/reports/checks.md
 ```
 
 ## Limitations
@@ -257,7 +265,7 @@ node ingest/check_report.mjs                # writes a summary to ingest/out/che
 - Questions about phone numbers, hotlines or claim status get a fixed reply with three numbers: the OIC hotline 1186, the Road Accident Victims Protection Company on 1791, and Viriyah on 1557. Each was checked on 6 December 2026 against the organisation's own publication: two OIC consumer publications, the CMI policy wording issued by the Road Accident Victims Protection Company, and Viriyah's claim and contact pages. Numbers change, so check them again before giving them to a customer. The data has nothing on each insurer's apps, online claims or claim tracking. The policy wording does say an accident may be reported through an app, so that question gets a normal answer.
 - Questions unrelated to insurance or cars do not touch the graph. Follow-ups such as "explain more" are answered from the conversation so far.
 - Sums insured and deductibles that the wording leaves to the policy schedule differ from policy to policy and are not in the data.
-- 41 readings in the graph are interpretations rather than literal wording, for example flood cover under Type 1. 32 of them are provisionally accepted ([`ingest/interp_review.py`](ingest/interp_review.py)) and still need confirmation from a claims team.
+- 41 readings in the graph are interpretations rather than literal wording, for example flood cover under Type 1. 32 of them are provisionally accepted ([`ingest/knowledge/interp_review.py`](ingest/knowledge/interp_review.py)) and still need confirmation from a claims team.
 
 ## License
 

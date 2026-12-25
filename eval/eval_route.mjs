@@ -1,9 +1,9 @@
 // E1: runs the page's own router (public/js/route.js) and retrieval (public/js/context.js, which uses
-// public/js/search.js and public/js/rules.js) on ingest/eval/questions.json and reports what passes.
-//   node ingest/eval_route.mjs               table + summary, writes ingest/out/eval.md
-//   node ingest/eval_route.mjs --fail        list only the failing questions
-//   node ingest/eval_route.mjs --strict      exit 1 if a question without `target` fails (regression guard)
-//   node ingest/eval_route.mjs --ablate      also compare context size and gold-clause recall with each new retrieval step off
+// public/js/search.js and public/js/rules.js) on eval/cases/questions.json and reports what passes.
+//   node eval/eval_route.mjs               table + summary, writes out/eval/eval.md
+//   node eval/eval_route.mjs --fail        list only the failing questions
+//   node eval/eval_route.mjs --strict      exit 1 if a question without `target` fails (regression guard)
+//   node eval/eval_route.mjs --ablate      also compare context size and gold-clause recall with each new retrieval step off
 // `clauses` passes when one of them is among the clauses build() sends to Claude (the same function the page runs).
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 const js = new URL('../public/js/', import.meta.url);
@@ -13,7 +13,7 @@ const load = (f, name) => existsSync(new URL(f, js)) ? new Function(readFileSync
 const S = load('search.js', 'makeSearch')(D);
 const mkRules = load('rules.js', 'makeRules');
 const CX = load('context.js', 'makeContext')(D, { router: R, search: S, rules: mkRules ? mkRules(D) : null });
-const Q = JSON.parse(readFileSync(new URL('eval/questions.json', import.meta.url), 'utf8')).questions;
+const Q = JSON.parse(readFileSync(new URL('cases/questions.json', import.meta.url), 'utf8')).questions;
 
 const same = (hit, id) => hit === id || hit.startsWith(id + '_p');
 const known = id => Object.keys(D.clauses).some(k => same(k, id));
@@ -52,8 +52,8 @@ const lines = [`# ผลชุดทดสอบ E1 (${new Date().toISOString().
   '| กลุ่ม | ผ่าน |', '|---|---|', ...sum.map(x => `| ${x.t} | ${x.ok}/${x.n} (${pct(x.ok, x.n)}) |`), '',
   '| id | ผล | แผนที่จับได้ | flags | ปัญหา |', '|---|---|---|---|---|',
   ...rows.map(x => `| ${x.q.id} | ${x.fails.length ? 'ไม่ผ่าน' + (x.q.target ? ` (รอ ${x.q.target})` : '') : 'ผ่าน'} | ${x.r.plans.join(', ') || '-'} | ${x.flags.join(', ') || '-'} | ${x.fails.join('; ').replace(/\|/g, '/') || ''} |`)];
-mkdirSync(new URL('out/', import.meta.url), { recursive: true });
-writeFileSync(new URL('out/eval.md', import.meta.url), lines.join('\n') + '\n');
+mkdirSync(new URL('../out/eval/', import.meta.url), { recursive: true });
+writeFileSync(new URL('../out/eval/eval.md', import.meta.url), lines.join('\n') + '\n');
 
 const show = args.includes('--fail') ? rows.filter(x => x.fails.length) : rows;
 show.forEach(x => console.log(`${x.fails.length ? '✗' : '✓'} ${x.q.id.padEnd(7)} ${x.q.q}\n    plans [${x.r.plans}] covs [${x.r.covs}] topics [${x.r.topics}] flags [${x.flags}] qtype [${x.r.qtype || []}]${x.fails.length ? '\n    - ' + x.fails.join('\n    - ') : ''}`));
@@ -75,5 +75,5 @@ if (args.includes('--ablate')) {
     ['C1/C2 rules', { ...base, rules: true }], ['ทั้งหมด (ค่าที่ใช้จริง)', {}]]
     .forEach(([label, opt]) => { const x = run(opt); console.log(`  ${label.padEnd(26)} context เฉลี่ย ${String(x.avg).padStart(6)} ตัวอักษร · gold clause อ้างได้ ${x.gold}/${withGold.length} · ส่งพร้อมข้อความ ${x.goldText}/${withGold.length}`); });
 }
-console.log(`\nรวม ${okAll}/${rows.length} (${pct(okAll, rows.length)}) · ไม่ผ่านโดยไม่มี target (regression): ${regress.length} · รายงาน ingest/out/eval.md`);
+console.log(`\nรวม ${okAll}/${rows.length} (${pct(okAll, rows.length)}) · ไม่ผ่านโดยไม่มี target (regression): ${regress.length} · รายงาน out/eval/eval.md`);
 if (args.includes('--strict') && regress.length) process.exit(1);

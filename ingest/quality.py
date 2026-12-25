@@ -1,6 +1,6 @@
 """Measure extraction quality, before vs after repair.
 
-    python -I ingest/quality.py            # reads ingest/out/pages/*.json, writes ingest/out/quality.md + .json
+    python -I ingest/quality.py            # reads out/build/pages/*.json, writes out/build/quality.md + .json
 
 Metrics, per document and per page:
   * dictionary coverage: share of Thai characters that fall inside words found in the
@@ -22,6 +22,7 @@ from pythainlp.tokenize import word_tokenize
 from pythainlp.util import Trie
 
 HERE = Path(__file__).resolve().parent
+OUT = HERE.parent / "out" / "build"
 sys.path.insert(0, str(HERE))
 from thai_fix import invalid_clusters, is_thai, residual_junk  # noqa: E402
 
@@ -70,7 +71,7 @@ def main() -> None:
     src_dir = HERE.parent / cfg["source_dir"]
     report = []
     for d in cfg["documents"]:
-        path = HERE / "out" / "pages" / f"{d['id']}.json"
+        path = OUT / "pages" / f"{d['id']}.json"
         if not path.exists():
             continue
         doc = json.loads(path.read_text(encoding="utf-8"))
@@ -99,7 +100,7 @@ def main() -> None:
         r = report[-1]
         print(f"{d['id']:15s} coverage {r['coverage_before']:6.2f}% -> {r['coverage_after']:6.2f}%   junk {r['junk_before']:5d} -> {r['junk_after']}   invalid {r['invalid_before']:5d} -> {r['invalid_after']}")
 
-    (HERE / "out" / "quality.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    (OUT / "quality.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     md = ["# คุณภาพการดึงข้อความ (ระยะ 1)", "",
           "ความครอบคลุมพจนานุกรม = สัดส่วนตัวอักษรไทยที่อยู่ในคำที่รู้จัก (PyThaiNLP + ศัพท์ประกันภัย) "
           "ก่อนซ่อม = `get_text()` ของ PyMuPDF ตรง ๆ, หลังซ่อม = ผลของ `extract.py`", "",
@@ -127,7 +128,7 @@ def main() -> None:
         rp = r["repair"]
         md.append(f"| {r['id']} | {rp.get('duplicate_mark', 0):,} | {rp.get('junk_glyph', 0) + rp.get('junk_ascii', 0):,} | "
                   f"{rp.get('sara_am_restored', 0)} | {rp.get('overlapping_mark_dropped', 0)} | {r['tables']} |")
-    (HERE / "out" / "quality.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (OUT / "quality.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

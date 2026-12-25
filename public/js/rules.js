@@ -1,5 +1,5 @@
-// C1/C2: evaluates the when/effect rules that ingest/rules.py attaches to graph details
-// (DATA.details[id].rule, facts in DATA.facts). No DOM in here, so ingest/eval_rules.mjs runs exactly the code the page runs.
+// C1/C2: evaluates the when/effect rules that ingest/knowledge/rules.py attaches to graph details
+// (DATA.details[id].rule, facts in DATA.facts). No DOM in here, so eval/eval_rules.mjs runs exactly the code the page runs.
 //   factsFrom(R, text)               facts a question states: {factId: true|false}; R = route(text) result or the router
 //   evaluate({ plan, cov, facts })   outcome of one plan x coverage cell, with what decided it and what to ask back
 //   explain(result)                  short Thai lines for the LLM context
@@ -167,7 +167,7 @@ function makeRules(D) {
   }
 
   // ---------- Thai lines for the LLM context ----------
-  // each side of a fact said outright (yes / no in ingest/rules.py). A result given as a condition on a negative alone
+  // each side of a fact said outright (yes / no in ingest/knowledge/rules.py). A result given as a condition on a negative alone
   // ("จะไม่นำมาใช้ ถ้าไม่ใช่ความประมาท") was once turned round by Claude
   const stated = (id, x) => { const f = FACT[id] || { name: id }; return (x ? f.yes : f.no) || f.name + (x ? '' : ' (ไม่ใช่)'); };
   function say(w, neg) {

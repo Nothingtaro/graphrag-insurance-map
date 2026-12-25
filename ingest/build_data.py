@@ -1,6 +1,6 @@
-"""Phase 2: ingest/out/pages/*.json + ingest/graph.py -> public/js/data.js
+"""Phase 2: out/build/pages/*.json + ingest/knowledge/graph.py -> public/js/data.js
 
-    python -I ingest/build_data.py            # writes public/js/data.js and ingest/out/structure.md
+    python -I ingest/build_data.py            # writes public/js/data.js and out/build/structure.md
     python -I ingest/build_data.py --check    # validate only, write nothing
 
 Every clause reference, highlight phrase and question path in graph.py is checked against the
@@ -18,16 +18,16 @@ from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE / "knowledge")]
 import graph  # noqa: E402
 import rules  # noqa: E402
 from structure import chunks, parse  # noqa: E402
 from structure_law import parse_law  # noqa: E402
 
 ROOT = HERE.parent
-PAGES = HERE / "out" / "pages"
+PAGES = ROOT / "out" / "build" / "pages"
 OUT_JS = ROOT / "public" / "js" / "data.js"
-OUT_REPORT = HERE / "out" / "structure.md"
+OUT_REPORT = ROOT / "out" / "build" / "structure.md"
 
 
 # public/js/context.js truncates clause text sent to Claude at this length (CLAUSE_CHAR_LIMIT there); keep the two equal
@@ -296,7 +296,7 @@ def apply_interp_review(g: dict, ext: dict) -> dict:
             continue
         seen.add(nid)
         if nid not in ir.REVIEW:
-            errs.append(f"{grp} {nid}: เป็นการตีความแต่ยังไม่มีการตัดสินใน ingest/interp_review.py")
+            errs.append(f"{grp} {nid}: เป็นการตีความแต่ยังไม่มีการตัดสินใน ingest/knowledge/interp_review.py")
             continue
         status, note = ir.REVIEW[nid]
         if status not in ir.STATUSES:
@@ -362,14 +362,14 @@ GENERIC_ALIASES = {"ev", "bev", "phev", "hev", "erev", "hybrid", "electric", "�
 
 
 def build_vehicles(clauses: dict) -> dict | None:
-    """ingest/vehicles.py -> DATA.vehicles: brand/model aliases with powertrain, for the router in route.js.
+    """ingest/knowledge/vehicles.py -> DATA.vehicles: brand/model aliases with powertrain, for the router in route.js.
 
     The matcher lowercases, removes whitespace and takes the longest alias first, so aliases are stored that way
     and must be unique across entries. The EV definition clause is resolved here so the router can cite it."""
     try:
         import vehicles
     except ModuleNotFoundError:
-        print("เตือน: ไม่มี ingest/vehicles.py ระบบจะไม่รู้จักยี่ห้อ/รุ่นรถ")
+        print("เตือน: ไม่มี ingest/knowledge/vehicles.py ระบบจะไม่รู้จักยี่ห้อ/รุ่นรถ")
         return None
     res, errs, owner, ids = Resolver(clauses), [], {}, set()
     brand_ids = {b["id"] for b in vehicles.BRANDS}
@@ -474,7 +474,7 @@ def main() -> None:
     try:
         rules.apply(data)
     except ValueError as e:
-        print("build ไม่ผ่าน (ingest/rules.py):\n" + str(e), file=sys.stderr)
+        print("build ไม่ผ่าน (ingest/knowledge/rules.py):\n" + str(e), file=sys.stderr)
         sys.exit(1)
     print(f"node ระยะ B: {len(ext['events'])} เหตุการณ์ · {len(ext['factors'])} ปัจจัย · {len(ext['definitions'])} คำนิยาม · "
           f"{len(ext['deadlines'])} กำหนดเวลา/หน้าที่ · {len(ext['recovery'])} การไล่เบี้ย")
@@ -496,19 +496,19 @@ def main() -> None:
               + ", ".join(f"{k} ({len(clauses[k]['text'])})" for k in too_long[:10]))
     if args.check:
         return
-    header = ("// Built by ingest/build_data.py from ingest/out/pages/*.json (phase 1) and ingest/graph.py (hand-reviewed graph).\n"
+    header = ("// Built by ingest/build_data.py from out/build/pages/*.json (phase 1) and ingest/knowledge/graph.py (hand-reviewed graph).\n"
               "// Do not edit by hand: change the rules in ingest/ and rebuild.\n")
     OUT_JS.write_text(header + "const DATA = " + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8", newline="\n")
     write_report(report, clauses)
     print(f"เขียน {OUT_JS.relative_to(ROOT)} ({OUT_JS.stat().st_size // 1024} KB) และ {OUT_REPORT.relative_to(ROOT)}")
     # the "text search alone" notes depend on the app's BM25, which is JavaScript
     if shutil.which("node"):
-        r = subprocess.run(["node", str(HERE / "check_bm25.mjs"), "--verify"], capture_output=True, text=True, encoding="utf-8")
+        r = subprocess.run(["node", str(ROOT / "eval" / "check_bm25.mjs"), "--verify"], capture_output=True, text=True, encoding="utf-8")
         print(r.stdout.strip() or r.stderr.strip())
         if r.returncode:
             sys.exit(1)
         # B12: which clauses no node cites yet (report only, never fails the build)
-        r = subprocess.run(["node", str(HERE / "gap_report.mjs"), "--summary"], capture_output=True, text=True, encoding="utf-8")
+        r = subprocess.run(["node", str(ROOT / "tools" / "gap_report.mjs"), "--summary"], capture_output=True, text=True, encoding="utf-8")
         print(r.stdout.strip() or r.stderr.strip())
     else:
         print("ข้ามการตรวจ textOnly และรายงานช่องว่าง: ไม่พบ node")

@@ -3,7 +3,7 @@
     python -I ingest/extract.py                # every document in ingest/sources.json
     python -I ingest/extract.py --only ev-t1-2568
 
-Writes, per document, ingest/out/pages/<id>.json (machine-readable) and <id>.md (for review).
+Writes, per document, out/build/pages/<id>.json (machine-readable) and <id>.md (for review).
 Thai glyph repair lives in thai_fix.py; quality.py measures the result.
 """
 from __future__ import annotations
@@ -258,7 +258,7 @@ def extract(doc_meta: dict, src_dir: Path, out_dir: Path) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sources", default=str(HERE / "sources.json"))
-    ap.add_argument("--out", default=str(HERE / "out"))
+    ap.add_argument("--out", default=str(ROOT / "out" / "build"))
     ap.add_argument("--only")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")

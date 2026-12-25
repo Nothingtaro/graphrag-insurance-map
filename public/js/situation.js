@@ -1,7 +1,7 @@
 // What a chat has established so far: the car, the plan, what happened, and the facts the user stated.
 // A follow-up ("แล้วชั้น 3 ล่ะ", "ผมเป็นฝ่ายผิดครับ") names only what changes; merge() fills in the rest from here, so the
 // search and the rules see the whole case. A wrong guess is put right by typing ("ไม่ใช่ชั้น 1 เป็นชั้น 2+", "ผมไม่ได้เมา").
-// No DOM in here, so ingest/eval_followup.mjs runs exactly the code the page runs.
+// No DOM in here, so eval/eval_followup.mjs runs exactly the code the page runs.
 //   merge(prev, R, text, opt)   -> { R, facts, query, carried, next }   R = route(text); opt.facts = answers given by button
 // eslint-disable-next-line no-unused-vars
 function makeSituation(D, rules) {

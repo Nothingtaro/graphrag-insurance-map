@@ -1,5 +1,5 @@
 // Text search over the policy wordings and over graph nodes (no DOM). Shared by public/js/app.js and the
-// ingest/*.mjs checks, which load it with new Function(src + ';return makeSearch')() so the evals always run
+// eval/*.mjs checks, which load it with new Function(src + ';return makeSearch')() so the evals always run
 // the page's own search. Options:
 //   headers  A1: index each chunk with its clause heading chain (D.clauses[k].head), so part 3 of a long clause
 //            is still found by the words of its title. 'section' also indexes the section title.

@@ -7,16 +7,16 @@
 // Setup, outside the repo, so the project's package.json and node_modules stay untouched:
 //   npm install --prefix <DIR> @huggingface/transformers
 // Run:
-//   DENSE_DEPS=<DIR> node ingest/dense_ablation.mjs [--models e5s,e5s32,bgem3] [--variants head,plain] [--json]
+//   DENSE_DEPS=<DIR> node eval/dense_ablation.mjs [--models e5s,e5s32,bgem3] [--variants head,plain] [--json]
 // env:
 //   DENSE_DEPS   (required) the folder given to npm --prefix; transformers.js is imported from its node_modules
 //   DENSE_CACHE  (optional) model download cache, default <DENSE_DEPS>/models. The first run downloads the models
 //                from huggingface.co (e5s 118 MB, e5s32 470 MB, bgem3 570 MB); later runs load from the cache.
-// Outputs (ingest/out/, gitignored): dense_ablation.md · dense_ablation.json (--json) · passage vectors
+// Outputs (out/, gitignored): dense_ablation.md · dense_ablation.json (--json) · passage vectors
 // dense_<model>_<variant>.json keyed by clause id + a hash of the embedded text, so a rerun embeds only what changed.
 // Variants: head = the A1 contextual header (heading chain, minus a heading the chunk already starts with, the same
 // rule as search.js) + text · plain = text only.
-// Metrics, the same as M1 (ingest/eval_retrieval.mjs): Recall@k = share of queries with at least one gold clause in the
+// Metrics, the same as M1 (eval/eval_retrieval.mjs): Recall@k = share of queries with at least one gold clause in the
 // top k (a base id matches any of its _pN parts) · MRR@10 = mean 1/rank of the first gold in the top 10 · all@10 =
 // every gold clause in the top 10.
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, readdirSync } from 'node:fs';
@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 
 const DEPS = process.env.DENSE_DEPS;
-if (!DEPS) { console.error('DENSE_DEPS is not set: npm install --prefix <DIR> @huggingface/transformers, then DENSE_DEPS=<DIR> node ingest/dense_ablation.mjs'); process.exit(2); }
+if (!DEPS) { console.error('DENSE_DEPS is not set: npm install --prefix <DIR> @huggingface/transformers, then DENSE_DEPS=<DIR> node eval/dense_ablation.mjs'); process.exit(2); }
 const CACHE = process.env.DENSE_CACHE || join(DEPS, 'models');
 const args = process.argv.slice(2);
 const arg = (name, def) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] ? args[i + 1].split(',') : def; };
@@ -52,7 +52,7 @@ const KEYS = Object.keys(D.clauses);
 const same = (hit, id) => hit === id || hit.startsWith(id + '_p');
 
 // ---- eval sets: questions.json (`clauses`) and retrieval.json (`gold`); paraphrase.json too if it carries clause gold
-const EVAL = new URL('eval/', import.meta.url);
+const EVAL = new URL('cases/', import.meta.url);
 const SETS = [['questions.json', 'questions', 'clauses'], ['retrieval.json', 'queries', 'gold'], ['paraphrase.json', 'queries', 'gold']]
   .filter(([f]) => existsSync(new URL(f, EVAL)))
   .map(([f, list, gold]) => {
@@ -76,8 +76,8 @@ const hash = s => createHash('sha1').update(s).digest('hex').slice(0, 16);
 const b64 = v => Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('base64');
 const unb64 = s => { const b = Buffer.from(s, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 
-const OUT = new URL('out/', import.meta.url);
-mkdirSync(OUT, { recursive: true });
+const OUT = new URL('../out/eval/', import.meta.url), VEC = new URL('../out/vectors/', import.meta.url);
+[OUT, VEC].forEach(d => mkdirSync(d, { recursive: true }));
 const T = await import(pathToFileURL(join(DEPS, 'node_modules/@huggingface/transformers/dist/transformers.node.mjs')).href);
 T.env.cacheDir = CACHE;
 
@@ -111,7 +111,7 @@ for (const name of useModels) {
   lat.query_ms_median = +median(qms).toFixed(1); lat.query_ms_p95 = +p95(qms).toFixed(1); lat.queries = qms.length;
 
   for (const variant of useVariants) {
-    const f = new URL(`dense_${name}_${variant}.json`, OUT);
+    const f = new URL(`dense_${name}_${variant}.json`, VEC);
     const store = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
     const old = store && store.model === m.id && store.dtype === m.dtype ? store.vec : {};
     if (store && store.ms_per_chunk) lat[`passage_ms_per_chunk_${variant}`] = store.ms_per_chunk;
@@ -215,7 +215,7 @@ if (para && verdict.k60) { const b = para.configs[strongest[0]].filtered.r5, h =
 const f2 = v => (100 * v).toFixed(1), f3 = v => v.toFixed(3);
 const cpu = `${os.cpus()[0].model.trim()} × ${os.cpus().length} threads, Node ${process.version}, transformers.js ${T.env.version || '?'}`;
 const md = [`# A2 dense retrieval + RRF (ablation) — ${new Date().toISOString().slice(0, 10)}`, '',
-  'ไม่ได้ต่อเข้าแอป · สร้างด้วย `DENSE_DEPS=<DIR> node ingest/dense_ablation.mjs` · นับแบบเดียวกับ M1 (eval_retrieval.mjs): Recall@k = สัดส่วนคำถามที่มี gold อย่างน้อยหนึ่งข้อใน top k (base id นับทุก _pN) · MRR@10 · all@10 = gold ครบทุกข้อใน top 10',
+  'ไม่ได้ต่อเข้าแอป · สร้างด้วย `DENSE_DEPS=<DIR> node eval/dense_ablation.mjs` · นับแบบเดียวกับ M1 (eval_retrieval.mjs): Recall@k = สัดส่วนคำถามที่มี gold อย่างน้อยหนึ่งข้อใน top k (base id นับทุก _pN) · MRR@10 · all@10 = gold ครบทุกข้อใน top 10',
   'filtered = ค้นเฉพาะเล่มของแผนที่ router จับได้ (แบบที่หน้าเว็บทำ) · global = ทั้ง corpus · `rrf prod+X` = `search.rrf([BM25 ค่าตั้งต้นของหน้าเว็บ top-50, dense X top-50], k)` · `rrf a1b2+X` = เหมือนกันแต่ใช้ BM25 A1+B2 (`expand: graph`) · head = A1 header + text, plain = text', ''];
 SETS.forEach(s => {
   md.push(`## ${s.file} (${s.items.length} คำถาม)`, '', '| config | R@1 | R@5 | R@10 | MRR@10 | all@10 | global R@1 | R@5 | R@10 | MRR@10 | all@10 |', '|---|---|---|---|---|---|---|---|---|---|---|');
@@ -252,4 +252,4 @@ console.log('\n' + cpu);
 Object.entries(LAT).forEach(([k, l]) => console.log(`  ${k.padEnd(6)} ${JSON.stringify(l)}`));
 console.log(`\ngo/no-go on ${ref} (filtered), gate +${GATE} R@5 over ${verdict.against}: ` + verdict.baselines.map(b => `${b.label} R@5 ${b.r5}`).join(' · ') +
   [['best k=60', verdict.k60], ['same vs production', verdict.k60_vs_prod], ['best any k', verdict.best], ['best dense alone', verdict.dense]].filter(([, v]) => v).map(([t, v]) => `\n  ${t}: ${vline(v)}`).join(''));
-console.log(`=> ${verdict.status} · ingest/out/dense_ablation.md${args.includes('--json') ? ' · ingest/out/dense_ablation.json' : ''}`);
+console.log(`=> ${verdict.status} · out/eval/dense_ablation.md${args.includes('--json') ? ' · out/eval/dense_ablation.json' : ''}`);

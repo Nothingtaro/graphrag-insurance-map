@@ -1,4 +1,4 @@
-"""Phase 2a: clean pages (ingest/out/pages/<id>.json) -> sections -> clauses -> chunks.
+"""Phase 2a: clean pages (out/build/pages/<id>.json) -> sections -> clauses -> chunks.
 
 No I/O here so the rules can be unit tested. build_data.py does the reading and writing.
 

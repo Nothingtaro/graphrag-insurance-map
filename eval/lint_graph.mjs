@@ -1,12 +1,12 @@
 // E1: semantic lint of the coverage graph in public/js/data.js.
-//   node ingest/lint_graph.mjs            grouped summary on stdout, full report -> ingest/out/lint.md
-//   node ingest/lint_graph.mjs --strict   same, and exit 1 when any finding is an error
-//   node ingest/lint_graph.mjs --json     findings as JSON on stdout (the report file is still written)
-//   node ingest/lint_graph.mjs --data <file>   lint another data.js (a test fixture); the report is then not written
+//   node eval/lint_graph.mjs            grouped summary on stdout, full report -> out/reports/lint.md
+//   node eval/lint_graph.mjs --strict   same, and exit 1 when any finding is an error
+//   node eval/lint_graph.mjs --json     findings as JSON on stdout (the report file is still written)
+//   node eval/lint_graph.mjs --data <file>   lint another data.js (a test fixture); the report is then not written
 // build_data.py already checks that every referenced id, clause and phrase exists. This checks what the references
 // MEAN: a "not covered" cell that still carries a deductible, an exception that points at something that is not an
 // exclusion, a detail citing another document than its plan, the same template meaning different things in different
-// plans, synonyms that make the router pick the wrong node, definitions that cannot be found, and (once ingest/rules.py
+// plans, synonyms that make the router pick the wrong node, definitions that cannot be found, and (once ingest/knowledge/rules.py
 // fills them) rules that use unknown facts or effects that do not fit the detail.
 // Severity: error = the graph says something the policy text contradicts (or C1 would compute a wrong outcome);
 // warn = probably wrong or inconsistent, a person should look; info = known gap or design choice, listed for review.
@@ -457,7 +457,7 @@ for (const { at, g } of cells) checkNums(`ช่อง ${at}`, g.sum || '', [...
 for (const [plan, byTopic] of Object.entries(D.terms || {})) for (const [t, x] of Object.entries(byTopic)) checkNums(`terms ${plan}/${t}`, x.sum || '', x.clauses || [], [`${plan}/${t}`]);
 for (const n of D.deadlines || []) checkNums(`deadline ${n.id}`, [n.when, n.what, n.note].filter(Boolean).join(' '), n.clauses || [], [n.id]);
 
-// ================= 9. rules (C1), only when ingest/rules.py has filled them =================
+// ================= 9. rules (C1), only when ingest/knowledge/rules.py has filled them =================
 const FACTS = Array.isArray(D.facts) ? D.facts : D.facts && typeof D.facts === 'object' ? Object.entries(D.facts).map(([id, f]) => ({ id, ...f })) : null;
 const ruled = Object.entries(DET).filter(([, d]) => d.rule);
 const EFFECTS = new Set(['exclude', 'restore', 'deductible', 'recourse', 'limit', 'extend']);
@@ -528,7 +528,7 @@ const rulesState = FACTS && (FACTS.length || ruled.length) ? `${FACTS.length} fa
 const summary = { error: count('error'), warn: count('warn'), info: count('info'), checks: Object.keys(CHECKS).length, rules: rulesState, built: D.meta?.built };
 
 const md = [`# Semantic lint ของกราฟ (${D.meta?.built || ''})`, '',
-  'สร้างโดย `node ingest/lint_graph.mjs` · build_data.py ตรวจว่า reference มีอยู่จริง ส่วนนี้ตรวจความหมาย',
+  'สร้างโดย `node eval/lint_graph.mjs` · build_data.py ตรวจว่า reference มีอยู่จริง ส่วนนี้ตรวจความหมาย',
   'error = กราฟขัดกับถ้อยคำในเล่ม (หรือ C1 จะคำนวณผิด) · warn = น่าจะผิดหรือไม่สอดคล้อง ควรมีคนดู · info = ช่องว่างที่รู้แล้วหรือการออกแบบ', '',
   `รวม error ${summary.error} · warn ${summary.warn} · info ${summary.info} · ตรวจ ${summary.checks} แบบ · rules: ${rulesState}`, '',
   '| ตรวจ | ความหมาย | error | warn | info |', '|---|---|---|---|---|',
@@ -541,8 +541,8 @@ for (const c of checksSorted) {
   });
 }
 if (!DATA_ARG) {
-  mkdirSync(new URL('out/', import.meta.url), { recursive: true });
-  writeFileSync(new URL('out/lint.md', import.meta.url), md.join('\n') + '\n');
+  mkdirSync(new URL('../out/reports/', import.meta.url), { recursive: true });
+  writeFileSync(new URL('../out/reports/lint.md', import.meta.url), md.join('\n') + '\n');
 }
 
 if (JSON_OUT) {
@@ -556,6 +556,6 @@ if (JSON_OUT) {
     fs.slice(0, SHOW).forEach(f => console.log(`  ${f.sev.padEnd(5)} ${f.msg}`));
     if (fs.length > SHOW) console.log(`  … และอีก ${fs.length - SHOW} รายการ`);
   }
-  console.log(`\nรวม error ${summary.error} · warn ${summary.warn} · info ${summary.info} · rules: ${rulesState}` + (DATA_ARG ? '' : ' · รายงาน ingest/out/lint.md'));
+  console.log(`\nรวม error ${summary.error} · warn ${summary.warn} · info ${summary.info} · rules: ${rulesState}` + (DATA_ARG ? '' : ' · รายงาน out/reports/lint.md'));
 }
 if (STRICT && summary.error) process.exit(1);

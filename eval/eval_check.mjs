@@ -1,12 +1,12 @@
 // Tests the answer checker (public/js/check.js) on real answers written by Claude. No LLM call.
-//   node ingest/eval_check.mjs [--strict] [--verbose]     cases: ingest/eval/check.json
+//   node eval/eval_check.mjs [--strict] [--verbose]     cases: eval/cases/check.json
 // 1. the answers as they were written: does it flag what a person found wrong, and stay quiet on the rest?
 // 2. the same answers with one thing broken on purpose (a number, the policy edition, the conclusion ...): is it noticed?
 import fs from 'node:fs';
 import { D, CK, play } from './chat_replay.mjs';
 
 const args = process.argv.slice(2);
-const chats = JSON.parse(fs.readFileSync(new URL('eval/check.json', import.meta.url), 'utf8'));
+const chats = JSON.parse(fs.readFileSync(new URL('cases/check.json', import.meta.url), 'utf8'));
 const cases = chats.flatMap(ch => {
   const runs = play(ch.turns.map(t => ({ text: t.q, facts: t.facts })));
   return ch.turns.map((t, i) => {
