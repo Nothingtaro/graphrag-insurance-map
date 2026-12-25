@@ -202,7 +202,7 @@ Each test loads the page's own `route.js`, `search.js`, `rules.js` and `context.
 | Context sent to Claude | The same 146 questions | The full text of the answering clause is in the final context, after pruning | 134/146 (plan wording 120/125, endorsements and laws 14/21) |
 | Condition rules | 72 scenarios, each a plan, a coverage and a set of facts | The rule evaluator returns the expected outcome (covered, covered with conditions, not covered, excluded or depends) and, where the scenario gives them, the expected deductible and follow-up question. For the 21 scenarios written as a question, the facts read from the question must match as well. | 72/72 |
 | Follow-up questions | 44 short conversations, written together with the code | The last message is answered with the expected plan, coverage, topic and facts, or starts no new search | 44/44 |
-| Answer checks | 19 answers Claude wrote, labelled by reading them against the policies, and 131 copies of the good ones with one thing broken on purpose | The checker flags what is wrong and stays quiet on the rest | Real answers: 4 of 4 faulty ones flagged, 0 false alarms. Broken copies: 123/131 |
+| Answer checks | 26 answers (25 of them written by Claude), labelled by reading them against the policies, and 166 copies of the good ones with one thing broken on purpose | The checker flags what is wrong and stays quiet on the rest | Real answers: 5 of 5 faulty ones flagged, 0 false alarms. Broken copies: 157/166 |
 | Graph consistency | The whole graph | The lint finds no place where the graph contradicts the policy text, such as a "not covered" cell that still carries a deductible | 0 errors |
 
 What changed the results (each script writes its full tables and ablations to `out/`):
@@ -246,8 +246,9 @@ After Claude finishes, `check.js` looks for things that plain code can compare. 
 - A deductible that the rules do not give for the case described.
 - The driver's fault turned round: an answer that says the car is covered if the driver was careless, where the rules say the opposite.
 - A number without its unit ("within 12 of the accident").
+- The 7 days for paying the company back, told as the company's deadline instead of the insured's.
 
-It cannot judge the reasoning, or notice a number swapped for another one from the same clause, such as two rows of the battery table. The 19 test answers were read while the checks were being written, so 0 false alarms is not an independent measurement.
+It cannot judge the reasoning, or notice a number swapped for another one from the same clause, such as two rows of the battery table. The 26 test answers were read while the checks were being written, so 0 false alarms is not an independent measurement.
 
 Nothing is shown in the chat yet. The server appends the findings to `feedback/checks.jsonl` without the question or the answer, and the report links back to the chat in your browser.
 

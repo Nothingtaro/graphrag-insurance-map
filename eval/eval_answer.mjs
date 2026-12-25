@@ -29,6 +29,7 @@ export function evidence(c) {
   const runs = play(c.turns.map(t => ({ text: t.q, facts: t.facts })));
   return runs[runs.length - 1];
 }
+const grams = s => { const t = s.replace(/\s+/g, ''); return new Set(Array.from({ length: Math.max(0, t.length - 2) }, (_, i) => t.slice(i, i + 3))); };
 // -> { fails: [{ kind, what }], flags } ; no fails = the answer passes, only 'unclear' = a person has to read it
 export function grade(c, text, x = evidence(c)) {
   text = PR.tidy(text);   // as the page does before it shows or checks an answer
@@ -37,8 +38,11 @@ export function grade(c, text, x = evidence(c)) {
   c.must.forEach(p => { if (!has(p)) fails.push({ kind: 'must', what: p.what }); });
   (c.must_not || []).forEach(p => { if (has(p)) fails.push({ kind: 'must_not', what: p.what }); });
   // "ไม่คุ้มครอง เพราะจ่ายเฉพาะเมื่อชนกับรถ": the reason is read apart from the verdict
+  // "ถ้าชนเสาเองโดยไม่มีคู่กรณี ประเภท 1 คุ้มครอง" repeats the question; it is not a condition of its own
+  const asked = grams(c.turns.map(x => x.q).join(' '));
+  const read = text.replace(/(^|\n|\s)(?:ถ้า|หาก)([^\s\[]{6,80})(?=\s)/g, (m, sp, s) => { const g = [...grams(s)]; return g.filter(k => asked.has(k)).length >= 0.6 * g.length ? sp + 'กรณี' + s : m; });
   const sure = a => CK.statements(a).filter(s => !s.cond && s.pos !== s.neg);
-  const v = c.verdict || {}, apart = sure(text.replace(/\s*(เพราะ|เนื่องจาก)/g, '\n$1')), whole = sure(text);
+  const v = c.verdict || {}, apart = sure(read.replace(/\s*(เพราะ|เนื่องจาก)/g, '\n$1')), whole = sure(read);
   const first = (keep, want, what) => { const s = apart.find(keep) || whole.find(keep);
     if (!s) fails.push({ kind: 'unclear', what: `${what}: เครื่องอ่านไม่ออก ต้องให้คนอ่าน` });
     else if (!s[want]) fails.push({ kind: 'verdict', what: `${what}: ตอบกลับด้าน` }); };

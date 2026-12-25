@@ -59,21 +59,25 @@ function makeChecker(D, rules) {
   const headingOnly = k => { const t = D.clauses[k].text.trim(); return t.length < 60 && !t.includes('\n') && /^ข้อ\s*\d+\./.test(t); };
 
   // ---------- covered or not, as the answer says it ----------
-  const NEG = /ไม่(?:ให้ความ|ได้รับความ|ได้รับการ|อยู่ในความ|มีความ|ได้)?(?:คุ้มครอง|ชดใช้)|ไม่จ่าย|เคลม(?:(?!ได้|เพราะ|ถ้า|หาก|แต่|ที่ไม่)[^\n]){0,60}ไม่ได้(?=ค่ะ|คะ|นะ|เลย|\s|$)|ไม่สามารถเคลม/g;
-  const POS = /(?<!ความ|เงื่อนไข|ข้อตกลง)คุ้มครอง|(?:ได้รับ|อยู่ใน)ความคุ้มครอง|(?:บริษัท|ประกัน(?:ภัย)?(?:\s*(?:ประเภท|ชั้น)?\s*[1-5]\+?\s)?)[^\s]{0,14}(?:จ่าย|ชดใช้)|เคลม[^\s]{0,12}ได้/;
+  const NEG = /ไม่(?:ให้ความ|ได้รับความ|ได้รับการ|อยู่ในความ|มีความ|ได้)?(?:คุ้มครอง|ชดใช้)|ไม่จ่าย|ไม่ซ่อม(?=รถ|ให้)|ไม่ได้รับ(?:ค่าเสียหาย|ค่าสินไหม|การชดใช้)|เคลม(?:(?!ได้|เพราะ|ถ้า|หาก|แต่|ที่ไม่)[^\n]){0,60}ไม่ได้(?=ค่ะ|คะ|นะ|เลย|\s|$)|ไม่สามารถเคลม/g;
+  const POS = /(?<!ความ|เงื่อนไข|ข้อตกลง)คุ้มครอง|(?:ได้รับ|อยู่ใน)ความคุ้มครอง|(?:บริษัท|ประกัน(?:ภัย)?(?:\s*(?:ประเภท|ชั้น)?\s*[1-5]\+?\s)?)[^\s]{0,14}(?:จ่าย|ชดใช้)|เคลม[^\s]{0,12}ได้|(?<!ไม่)ซ่อมรถ[^\s]{0,12}(?:(?<!ไม่)ได้|ให้)|(?<!ไม่)ได้รับ(?:ค่าเสียหาย|ค่าสินไหม|การชดใช้)/;
   // "ถ้าเป็นประเภท 3" names the plan; it is not a condition on what happened
-  const PLAN_IF = /(?:ถ้า|หาก)(?:กรมธรรม์)?(?:เป็น|ทำ|มี)?\s*(?:แผน|ประกัน)?\s*(?:EV\s*)?(?:ประเภท|ชั้น)/g;
+  // and "ถ้าไม่มีเอกสารแนบท้าย" is the plan as it is sold
+  const PLAN_IF = /(?:ถ้า|หาก)[^\n]{0,30}?ไม่(?:มี|ได้ซื้อ|ได้ทำ)[^\s]{0,12}(?:เอกสารแนบท้าย|ส่วนขยาย)|(?:ถ้า|หาก)(?:กรมธรรม์)?(?:เป็น|ทำ|มี)?\s*(?:แผน|ประกัน)?\s*(?:EV\s*)?(?:ประเภท|ชั้น)/g;
   const COND = /ถ้า|หาก|เว้นแต่|ขึ้นกับ|ขึ้นอยู่กับ|ต่อเมื่อ|กรณีที่|เฉพาะ|ต้องดูว่า/;
   const OWN = /รถ(?:ยนต์)?(?:ของ)?(?:คุณ|เรา|ผู้เอาประกัน|ตัวเอง)|ตัวรถ|ค่าซ่อมรถ|รถหาย/, THIRD = /คู่กรณี|บุคคลภายนอก|ผู้เสียหาย|คนอื่น|อีกฝ่าย/;
   const SIDE = { bi: 'third', pd: 'third', col: 'own', nocp: 'own', flood: 'own', theft: 'own', fire: 'own' };
+  // a citation closes a sentence when the next one starts with another plan: "2+ ไม่คุ้มครอง [[..]] ประเภท 1 อาจต้อง ..."
+  const NEXT_PLAN = /(?:\[\[\s*[a-z0-9_]+\s*\]\]\s*)+(?=(?:สำหรับ|แผน|ประกัน)?\s*(?:EV\s*)?(?:ประเภท|ชั้น|พ\.ร\.บ))/gi;
   function statements(text) {
     const out = []; let side = null;
-    text.replace(CITE, ' ').split('\n').forEach(line => {
+    text.replace(NEXT_PLAN, 'ค่ะ ').replace(CITE, ' ').split('\n').forEach(line => {
       const head = /^\s*(?:#+|[-•*]?\s*\*\*)/.test(line);
       line.replace(/[*#|]/g, ' ').split(/(?:ค่ะ|คะ)(?=\s|$)|\s(?=แต่|ส่วน|ถ้า|หาก|แม้)/).forEach((s, i) => {
         // "ชนกับรถคู่กรณี" names the event, not whose damage it is
-        // and "นอกอาณาเขตที่คุ้มครอง" is the name of the territory, not a verdict
-        const t = s.replace(/ชน(?:กับ)?รถ(?:ของ)?(?:คู่กรณี|คนอื่น|คันอื่น)/g, ' ').replace(/อาณาเขต(?:ที่)?คุ้มครอง/g, 'อาณาเขต');
+        // so do "ไม่มีคู่กรณี" and "แจ้งคู่กรณีไม่ได้"
+        // and "นอกอาณาเขตที่คุ้มครอง", "เอกสารแนบท้ายคุ้มครองภัยน้ำท่วม" are names, not verdicts
+        const t = s.replace(/ชน(?:กับ)?รถ(?:ของ)?(?:คู่กรณี|คนอื่น|คันอื่น)/g, ' ').replace(/(?:ไม่มี|แจ้ง(?:ตัว)?|รู้(?:จัก|ตัว)?)คู่กรณี/g, ' ').replace(/(อาณาเขต|เอกสารแนบท้าย)(?:ที่)?คุ้มครอง/g, '$1');
         const o = t.search(OWN), h = t.search(THIRD);
         if (o >= 0 || h >= 0) side = h < 0 || (o >= 0 && o < h) ? 'own' : 'third';
         else if (head && i === 0) side = null;
@@ -106,6 +110,7 @@ function makeChecker(D, rules) {
   }
   // "ภายใน 12 นับแต่วันเกิดเหตุ": 12 of what
   const NO_UNIT = /(?:ภายใน|ไม่เกิน|ไม่ต่ำกว่า|อย่างน้อย|สูงสุด|ตั้งแต่)\s*(\d[\d,.]*)\s*(?=นับ|หลัง|จาก|ค่ะ|คะ|$)/gm;
+  const PAY_BACK = /(?:เรียก|ทวง)(?:เงิน)?[^\s]{0,20}คืน(?:จาก[^\s]{0,16}?)?\s*(?:ได้)?ภายใน\s*7\s*วัน/;
   const EXPECT = { covered: 'pos', covered_with_conditions: 'pos', excluded: 'neg', not_covered: 'neg', depends: 'dep' };
   const cellsOf = (plans, covs, facts) => (plans && plans.length ? plans : D.plans.map(p => p.id))
     .flatMap(p => (covs || []).map(c => ({ p, c, r: rules.evaluate({ plan: p, cov: c, facts: facts || {} }) })));
@@ -154,6 +159,8 @@ function makeChecker(D, rules) {
     let total = 0;
     const others = numbers(String(text || '').replace(CITE, ' '));
     for (const m of plain(String(text || '').replace(CITE, ' ')).matchAll(NO_UNIT)) add('no_unit', 'high', m[1], 'ตัวเลขไม่มีหน่วยต่อท้าย');
+    // the 7 days are the insured's, to pay back what the company paid for them; not a time in which the company asks for it
+    if (PAY_BACK.test(String(text || '').replace(CITE, ' '))) add('pay_back', 'low', '7 วัน', 'กำหนด 7 วันเป็นของผู้เอาประกัน ไม่ใช่เวลาที่บริษัทเรียกคืน');
     blocks.forEach((b, i) => {
       const ns = numbers(b.t.replace(CITE, ' ')).filter(n => !mine.has(n.key));
       ns.forEach(n => {
@@ -174,8 +181,9 @@ function makeChecker(D, rules) {
     const cells = cellsOf(plans, covs, facts);
     // "ไม่คุ้มครอง" resting on a cited exclusion the rules do not settle (none for wear; the one for theft by people close to the
     // insured covers only some of them) is not a contradiction, only something the rules cannot confirm
+    // (care_*: damage added by driving on or leaving the car is the insured's own, which the rules do not work out either)
     const openExcl = of => of.some(x => D.grants[x.p][x.c].details.some(id => { const d = D.details[id];
-      return d.kind === 'excl' && !x.r.applied.includes(id) && (!d.rule || d.rule.partial) && d.clauses.some(k => cited.includes(k)); }));
+      return (d.kind === 'excl' || id.startsWith('care_')) && !x.r.applied.includes(id) && (!d.rule || d.rule.partial) && d.clauses.some(k => cited.includes(k)); }));
     // a bought endorsement covers what the plan itself does not: "ประเภท 2 เดิมไม่คุ้มครอง" is true as well
     const planItself = of => of.some(x => D.grants[x.p][x.c].s === 'N' && x.r.outcome !== 'not_covered');
     if (cells.length && !cited.length) add('no_cite', 'high', 'ทั้งคำตอบ', 'ไม่มีข้ออ้างอิงเลย');
@@ -230,4 +238,4 @@ function makeChecker(D, rules) {
   return { check, numbers, statements, faultSides };
 }
 makeChecker.KINDS = { cite_unknown: 'อ้างข้อที่ไม่ได้ส่งให้', cite_empty: 'อ้างข้อที่มีแต่หัวเรื่อง', edition: 'อ้างกรมธรรม์ผิดฉบับ', no_cite: 'ไม่มีข้ออ้างอิง',
-  number: 'ตัวเลขไม่มีในข้อมูล', number_source: 'ตัวเลขไม่อยู่ในข้อที่อ้าง', no_unit: 'ตัวเลขไม่มีหน่วย', reversed: 'กลับด้านเงื่อนไขเรื่องความประมาท', outcome: 'ผลความคุ้มครองขัดกับกฎ', deductible: 'ส่วนแรกไม่ตรงกับกฎ' };
+  number: 'ตัวเลขไม่มีในข้อมูล', number_source: 'ตัวเลขไม่อยู่ในข้อที่อ้าง', no_unit: 'ตัวเลขไม่มีหน่วย', pay_back: 'บอกผิดว่ากำหนด 7 วันเป็นของใคร', reversed: 'กลับด้านเงื่อนไขเรื่องความประมาท', outcome: 'ผลความคุ้มครองขัดกับกฎ', deductible: 'ส่วนแรกไม่ตรงกับกฎ' };
