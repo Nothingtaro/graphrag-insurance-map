@@ -35,7 +35,8 @@ export function grade(c, text, x = evidence(c)) {
   c.must.forEach(p => { if (!has(p)) fails.push({ kind: 'must', what: p.what }); });
   (c.must_not || []).forEach(p => { if (has(p)) fails.push({ kind: 'must_not', what: p.what }); });
   // "ไม่คุ้มครอง เพราะจ่ายเฉพาะเมื่อชนกับรถ": the reason is read apart from the verdict
-  const sure = a => CK.statements(a).filter(s => !s.cond && s.pos !== s.neg);
+  // and "นอกอาณาเขตที่คุ้มครอง" is a name, not a verdict
+  const sure = a => CK.statements(a.replace(/อาณาเขต(ที่)?คุ้มครอง/g, 'อาณาเขต')).filter(s => !s.cond && s.pos !== s.neg);
   const v = c.verdict || {}, apart = sure(text.replace(/\s*(เพราะ|เนื่องจาก)/g, '\n$1')), whole = sure(text);
   const first = (keep, want, what) => { const s = apart.find(keep) || whole.find(keep);
     if (!s) fails.push({ kind: 'unclear', what: `${what}: เครื่องอ่านไม่ออก ต้องให้คนอ่าน` });
