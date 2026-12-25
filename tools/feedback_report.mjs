@@ -4,7 +4,7 @@
 //   node tools/feedback_report.mjs --log <path> read another log (default feedback/feedback.jsonl)
 // The log is append-only: each line is a snapshot of one rating; the last line per fb_id wins, and rating null means withdrawn.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
-import { md, list } from './md.mjs';
+import { md, text, list } from './md.mjs';
 
 const args = process.argv.slice(2);
 const logArg = args.indexOf('--log');
@@ -30,14 +30,14 @@ readFileSync(LOG, 'utf8').split('\n').forEach(line => {
   let r; try { r = JSON.parse(line); } catch { bad++; return; }
   if (!r || typeof r.fb_id !== 'string' || !/^[a-z0-9]{6,40}$/i.test(r.fb_id)) { bad++; return; }
   const o = r.route && typeof r.route === 'object' ? r.route : null;
-  last.set(r.fb_id, { ...r, question: String(r.question || ''), reasons: list(r.reasons), cited: list(r.cited),
+  last.set(r.fb_id, { ...r, ts: text(r.ts), kind: text(r.kind), question: text(r.question), reasons: list(r.reasons), cited: list(r.cited),
     route: o && Object.fromEntries(['plans', 'covs', 'topics', 'events', 'factors', 'flags', 'qtype'].map(k => [k, list(o[k])])) });
 });
 const rows = [...last.values()].filter(r => r.rating);
 const up = rows.filter(r => r.rating === 'up'), down = rows.filter(r => r.rating === 'down');
 const count = (xs, key) => { const m = new Map(); xs.forEach(x => key(x).forEach(k => m.set(k, (m.get(k) || 0) + 1))); return [...m].sort((a, b) => b[1] - a[1]); };
 const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
-const clip = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return md(s.length > n ? s.slice(0, n) + '…' : s); };
+const clip = (s, n) => { s = text(s).replace(/\s+/g, ' ').trim(); return md(s.length > n ? s.slice(0, n) + '…' : s); };
 
 const L = [];
 L.push('# Feedback ของคำตอบ', '');
@@ -53,9 +53,9 @@ const byCov = count(down, r => [...(r.route && r.route.covs || []).map(covName),
 L.push('- แผน: ' + (byPlan.map(([k, n]) => `${md(k)} ${n}`).join(' · ') || '–'));
 L.push('- เรื่อง/เหตุการณ์: ' + (byCov.map(([k, n]) => `${md(k)} ${n}`).join(' · ') || '–'));
 L.push('', '## รายการ 👎 (ใหม่สุดก่อน)', '');
-down.sort((a, b) => String(b.ts).localeCompare(String(a.ts))).forEach(r => {
+down.sort((a, b) => b.ts.localeCompare(a.ts)).forEach(r => {
   L.push(`### ${clip(r.question, 90)}`, '');
-  L.push(`- เวลา ${md(String(r.ts || '').slice(0, 16).replace('T', ' '))} · ${KIND[r.kind] || md(r.kind)} · ข้อมูลรุ่น ${md(r.data_built || '?')} · fb_id \`${r.fb_id}\``);
+  L.push(`- เวลา ${md(r.ts.slice(0, 16).replace('T', ' '))} · ${KIND[r.kind] || md(r.kind)} · ข้อมูลรุ่น ${md(r.data_built || '?')} · fb_id \`${r.fb_id}\``);
   L.push(`- เหตุผล: ${r.reasons.map(k => REASON[k] || md(k)).join(', ') || '(ไม่ได้เลือก)'}`);
   if (r.comment) L.push(`- ความเห็น: ${md(r.comment)}`);
   if (r.route) L.push('- route: ' + [['แผน', 'plans'], ['เรื่อง', 'covs'], ['flags', 'flags'], ['qtype', 'qtype']].map(([t, k]) => `${t} (${md(r.route[k].join(', '))})`).join(' '));

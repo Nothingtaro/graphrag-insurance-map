@@ -18,6 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
 import { betaJSONSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/beta/json-schema';
+import { md } from './md.mjs';
 
 const D = new Function(readFileSync(new URL('../public/js/data.js', import.meta.url), 'utf8') + ';return DATA')();
 const args = process.argv.slice(2);
@@ -490,11 +491,11 @@ function renderMd(o) {
     'ข้อสังเกต: ข้อเดียวกันมักซ้ำในหลายเล่ม (เช่น ข้อ 6 การแก้ไข, ข้อ 11 การตีความ) ถ้ารับ ควรเขียนเป็น template `{p}` ใน graph_ext ครั้งเดียว · เล่ม T4SG ข้อ 0–16 เหมือน T4 ทุกตัวอักษร และ `graph_ext._mirror_t4()` สร้างคู่ของ T4SG ให้เอง จึงไม่ต้องรับร่าง T4SG ซ้ำกับ T4', ''];
   const card = (e, withProblems) => {
     const head = `#### \`${e.gap}\` · ${e.ref} · หน้า ${e.page ?? '-'} · ${e.proposal ?? 'ไม่มีคำตอบ'}${e.confidence ? ` · ความมั่นใจ ${CONF[e.confidence] || e.confidence}` : ''}`;
-    const a = e.attach_to || {}, at = [a.plan && `แผน \`${a.plan}\``, a.coverage && `ความคุ้มครอง \`${a.coverage}\` (${(D.coverages.find(c => c.id === a.coverage) || {}).name ?? '?'})`,
-      a.topic && `หัวข้อ \`${a.topic}\` (${(D.topics.find(t => t.id === a.topic) || {}).name ?? '?'})`].filter(Boolean).join(' · ');
+    const a = e.attach_to || {}, at = [a.plan && `แผน \`${word(a.plan)}\``, a.coverage && `ความคุ้มครอง \`${word(a.coverage)}\` (${(D.coverages.find(c => c.id === a.coverage) || {}).name ?? '?'})`,
+      a.topic && `หัวข้อ \`${word(a.topic)}\` (${(D.topics.find(t => t.id === a.topic) || {}).name ?? '?'})`].filter(Boolean).join(' · ');
     return [head, '', `> ${cut(e.text, 320)}`, '',
-      ...(withProblems && e.problems.length ? ['**ไม่ผ่านเพราะ:**', ...e.problems.map(p => `- ${p}`), ''] : []),
-      ...(e.reason ? [`**เหตุผล:** ${e.reason}`, ''] : []),
+      ...(withProblems && e.problems.length ? ['**ไม่ผ่านเพราะ:**', ...e.problems.map(p => `- ${md(p)}`), ''] : []),
+      ...(e.reason ? [`**เหตุผล:** ${md(e.reason)}`, ''] : []),
       ...(at ? [`**แนบที่:** ${at}`, ''] : []),
       ...(e.python ? ['```python', e.python, '```', ''] : []),
       ...(e.quotes && e.quotes.length ? ['**quote จากเล่ม:**', ...e.quotes.map(q => `- "${flat(q)}"`), ''] : []),

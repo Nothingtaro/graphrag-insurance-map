@@ -3,7 +3,7 @@
 // The log has no question or answer text. The link opens the chat in the browser it was asked in.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { D } from '../eval/chat_replay.mjs';
-import { md, list } from './md.mjs';
+import { md, text, list } from './md.mjs';
 
 const args = process.argv.slice(2), at = args.indexOf('--log');
 const LOG = at >= 0 ? args[at + 1] : new URL('../feedback/checks.jsonl', import.meta.url);
@@ -14,7 +14,7 @@ if (!existsSync(LOG)) { console.log('ยังไม่มีผลตรวจ 
 let broken = 0;
 const all = readFileSync(LOG, 'utf8').split('\n').filter(l => l.trim()).flatMap(l => {
   try { const r = JSON.parse(l); if (!Array.isArray(r.flags)) throw 0;
-    return [{ ...r, plans: list(r.plans), covs: list(r.covs), flags: r.flags.filter(f => f && typeof f === 'object') }]; } catch { broken++; return []; } });
+    return [{ ...r, ts: text(r.ts), model: text(r.model), plans: list(r.plans), covs: list(r.covs), flags: r.flags.filter(f => f && typeof f === 'object').map(f => ({ ...f, kind: text(f.kind) })) }]; } catch { broken++; return []; } });
 const rows = all.filter(r => !r.skipped), high = r => r.flags.some(f => f.level === 'high');
 const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
 const name = (xs, id) => (xs.find(x => x.id === id) || { name: id }).name;

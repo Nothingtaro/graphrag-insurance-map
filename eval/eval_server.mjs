@@ -29,8 +29,8 @@ await Promise.race([new Promise(done => server.stdout.once('data', done)), new P
 if (gone) { console.error('server.mjs did not start (npm install?):\n' + err.slice(-600)); process.exit(1); }
 
 const HOST = 'localhost:' + PORT, JSON_TYPE = { 'content-type': 'application/json' };
-const send = (url, { method = 'GET', headers = {}, body } = {}) => new Promise(done => {
-  const q = http.request({ host: '127.0.0.1', port: PORT, path: url, method, headers: { host: HOST, ...headers }, agent: false }, r => {
+const send = (url, { method = 'GET', headers = {}, body, at = '127.0.0.1' } = {}) => new Promise(done => {
+  const q = http.request({ host: at, port: PORT, path: url, method, headers: { host: HOST, ...headers }, agent: false }, r => {
     let t = ''; r.setEncoding('utf8'); r.on('data', c => { t += c; }); r.on('end', () => done({ code: r.statusCode, text: t, headers: r.headers })); });
   q.on('error', e => done({ code: e.code, text: '', headers: {} })); q.end(body && (typeof body === 'string' ? body : JSON.stringify(body))); });
 const post = (url, body, headers) => send(url, { method: 'POST', headers: { ...JSON_TYPE, origin: 'http://' + HOST, ...headers }, body });
@@ -51,10 +51,17 @@ r = await send('/api/messages', { method: 'POST', headers: JSON_TYPE, body: chat
 // 2. other web pages cannot use the server
 for (const [name, headers, want] of [
   ['another site', { origin: 'https://evil.example' }, 403], ['another local app', { origin: 'http://localhost:3000' }, 403], ['a sandboxed page', { origin: 'null' }, 403],
+  ['another https origin', { origin: 'https://' + HOST }, 403], ['an origin that starts like this one', { origin: 'http://' + HOST + '0' }, 403],
+  ['a name that starts with localhost', { host: 'localhost.evil.example:' + PORT, origin: 'http://localhost.evil.example:' + PORT }, 403],
   ['a rebound name', { host: 'evil.example:' + PORT, origin: 'http://evil.example:' + PORT }, 403], ['another site that passes for a form', { origin: 'https://evil.example', 'content-type': 'text/plain' }, 403],
-  ['a request without a JSON type', { 'content-type': 'text/plain' }, 415]]) for (const url of ['/api/messages', '/api/feedback', '/api/checks']) {
+  ['a form type that mentions JSON', { 'content-type': 'text/plain; x=application/json' }, 415], ['a request without a JSON type', { 'content-type': 'text/plain' }, 415]]) for (const url of ['/api/messages', '/api/feedback', '/api/checks']) {
   r = await post(url, url === '/api/messages' ? chat : url === '/api/feedback' ? rating : { flags: [] }, headers); ok(`${url} refuses ${name}`, r.code === want, r.code); }
 r = await send('/js/data.js', { headers: { host: 'evil.example' } }); ok('files are not served under another name', r.code === 403, r.code);
+r = await send('/api/messages', { method: 'POST', body: chat }); ok('a request that names no type', r.code === 415, r.code);
+r = await send('/api/messages', { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
+ok('no other page is allowed in by CORS', r.code !== 200 && !Object.keys(r.headers).some(h => h.startsWith('access-control')), r.headers);
+r = await send('/', { at: '::1', headers: { host: '[::1]:' + PORT } }); const v6 = r.code === 200;   // a computer without IPv6 has no second listener
+if (v6) { r = await send('/api/messages', { method: 'POST', at: '::1', headers: { ...JSON_TYPE, host: '[::1]:' + PORT, origin: 'https://evil.example' }, body: chat }); ok('the IPv6 address refuses another site too', r.code === 403, r.code); }
 ok('none of these reached Claude or a log', calls === 2 && !fs.existsSync(FB) && !fs.existsSync(CHK), calls);
 
 // 3. malformed requests do not stop it, and files outside public/ stay out of reach
@@ -73,8 +80,8 @@ await post('/api/checks', { chat_id: 'abcd1234', turn: 1, plans: ['p1', TRAP], c
 const lastOf = f => JSON.parse(fs.readFileSync(f, 'utf8').trim().split('\n').pop()), fb = lastOf(FB), ck = lastOf(CHK);
 ok('feedback keeps ids only', JSON.stringify(fb.route.plans) === '["p1"]' && !fb.route.covs.length && fb.route.oos === null && !('more' in fb.route) && fb.facts.length === 1 && fb.facts[0].s === null && !('z' in fb.facts[0]), [fb.route, fb.facts]);
 ok('no line break or control character in a finding', ck.plans.length === 1 && !/[\u0000-\u001f]/.test(ck.flags[0].about + ck.flags[0].note), ck);
-fs.appendFileSync(FB, [{ ...rating, fb_id: 'oldrecord1', route: { plans: [1] }, reasons: 'x', cited: 5 }, { ...rating, fb_id: 'oldrecord2', route: 'x' }, null, { fb_id: 7, rating: 'down' }].map(x => JSON.stringify(x)).join('\n') + '\nnot json\n');
-fs.appendFileSync(CHK, [{ flags: [{ kind: TRAP, level: 'high', about: TRAP }], plans: 1, chat_id: TRAP, model: TRAP, turn: TRAP }, { flags: 1 }, null].map(x => JSON.stringify(x)).join('\n') + '\nnot json\n');
+fs.appendFileSync(FB, [{ ...rating, fb_id: 'oldrecord1', route: { plans: [1] }, reasons: 'x', cited: 5 }, { ...rating, fb_id: 'oldrecord2', route: 'x' }, { ...rating, fb_id: 'oldrecord3', question: { toString: 1 }, comment: { toString: 1 }, ts: { toString: 1 }, kind: { toString: 1 } }, null, { fb_id: 7, rating: 'down' }].map(x => JSON.stringify(x)).join('\n') + '\nnot json\n');
+fs.appendFileSync(CHK, [{ flags: [{ kind: TRAP, level: 'high', about: TRAP }], plans: 1, chat_id: TRAP, model: TRAP, turn: TRAP }, { flags: 1 }, { flags: [{ kind: 'number', level: 'high', about: { toString: 1 } }], ts: { toString: 1 }, model: { toString: 1 } }, null].map(x => JSON.stringify(x)).join('\n') + '\nnot json\n');
 // the tools write into out/reports of the folder they stand in, so they run from a copy
 for (const d of ['tools', 'eval', 'public/js']) fs.mkdirSync(path.join(dir, d), { recursive: true });
 fs.cpSync(path.join(root, 'public/js'), path.join(dir, 'public/js'), { recursive: true });

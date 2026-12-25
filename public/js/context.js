@@ -177,7 +177,7 @@ function makeContext(D, deps) {
     },
     clause({ clause_id }, h) {
       h = hk(h);
-      if (!D.clauses[clause_id]) throw new Error('ไม่พบ clause ' + clause_id);
+      if (!Object.hasOwn(D.clauses, clause_id)) throw new Error('ไม่พบ clause ' + clause_id);
       h.step('อ่าน ' + D.clauses[clause_id].ref);
       h.allow([clause_id]);
       return clauseOut(clause_id);

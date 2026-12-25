@@ -78,6 +78,6 @@ function makePrompt(D) {
   }
   // Claude now and then writes a citation as a markdown link, [ค่าเสียหายเบื้องต้น](cmi_g_4): the words stay, the link
   // becomes the citation the page knows
-  const tidy = text => String(text || '').replace(/(?<!\[)\[([^\[\]\n]+)\]\(\s*([a-z0-9_]+)\s*\)/gi, (all, words, id) => D.clauses[id] ? words + ' [[' + id + ']]' : all);
+  const tidy = text => String(text || '').replace(/(?<!\[)\[([^\[\]\n]+)\]\(\s*([a-z0-9_]+)\s*\)/gi, (all, words, id) => Object.hasOwn(D.clauses, id) ? words + ' [[' + id + ']]' : all);
   return { message, shown, asTable, tidy };
 }

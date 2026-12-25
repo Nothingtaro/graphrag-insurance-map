@@ -54,7 +54,8 @@ function makeChecker(D, rules) {
     const daily = all.filter(x => x.u === 'บาท' && x.key !== n.key && /วันละ\s*$/.test(x.before)).map(x => x.v);
     return n.u === 'บาท' && (same.some((a, i) => same.some((b, j) => i < j && a + b === n.v)) || [...same, ...daily].some(a => days.some(d => a * d === n.v))); };
 
-  const clauseText = k => { const c = D.clauses[k]; return c ? [c.text, c.meaning, ...(DETAILS_OF[k] || []).map(d => d.name + ' ' + (d.desc || ''))].filter(Boolean).join('\n') : ''; };
+  const known = k => Object.hasOwn(D.clauses, k);   // an answer can cite anything, also "constructor"
+  const clauseText = k => { const c = known(k) && D.clauses[k]; return c ? [c.text, c.meaning, ...(DETAILS_OF[k] || []).map(d => d.name + ' ' + (d.desc || ''))].filter(Boolean).join('\n') : ''; };
   // "ข้อ 2. การชดใช้ความเสียหายต่อรถยนต์" is a heading: its text sits in the clauses under it
   const headingOnly = k => { const t = D.clauses[k].text.trim(); return t.length < 60 && !t.includes('\n') && /^ข้อ\s*\d+\./.test(t); };
 
@@ -130,11 +131,11 @@ function makeChecker(D, rules) {
   function check({ text, ctx, plans, covs, facts, ok, asked, prior }) {
     const flags = [], add = (kind, level, about, note) => { if (!flags.some(f => f.kind === kind && f.about === about)) flags.push({ kind, level, about, note }); };
     const blocks = String(text || '').split('\n').filter(l => l.trim()).map(l => ({ t: l, cites: uniq([...l.matchAll(CITE)].map(m => m[1].toLowerCase())) }));
-    const cited = uniq(blocks.flatMap(b => b.cites)), real = cited.filter(k => D.clauses[k]);
+    const cited = uniq(blocks.flatMap(b => b.cites)), real = cited.filter(known);
 
     // 1. citations: exists and was given to Claude; has text of its own; from the policy the question is about
     cited.forEach(k => {
-      if (!D.clauses[k] || (ok && !ok.has(k))) add('cite_unknown', 'high', k, 'อ้างข้อที่ไม่อยู่ในข้อมูลที่ส่งให้');
+      if (!known(k) || (ok && !ok.has(k))) add('cite_unknown', 'high', k, 'อ้างข้อที่ไม่อยู่ในข้อมูลที่ส่งให้');
       else if (headingOnly(k)) add('cite_empty', 'high', k, 'ข้อที่อ้างมีแต่หัวเรื่อง ไม่มีเนื้อหารองรับ');
     });
     blocks.forEach(b => {
@@ -145,7 +146,7 @@ function makeChecker(D, rules) {
         : new Set([...named].flatMap(p => /^p[123]$/.test(p) ? [p, p.replace('p', 'ev')] : [p]));
       // "เงื่อนไขรถยนต์ไฟฟ้า ... ไม่ใช้กับปลั๊กอินไฮบริด" cites the EV wording to say that it does not apply
       const notEv = /รถยนต์ไฟฟ้า|รถไฟฟ้า|EV/.test(b.t) && /ไม่(?:ได้)?ใช้กับ|ใช้(?:กับ[^\s]{0,20})?ไม่ได้/.test(b.t);
-      if (about.size) b.cites.filter(k => D.clauses[k]).forEach(k => {
+      if (about.size) b.cites.filter(known).forEach(k => {
         const of = PLANS_OF[D.clauses[k].doc];
         if (of && notEv && of.every(p => p.startsWith('ev'))) return;
         if (of && !of.some(p => about.has(p))) add('edition', 'high', k, 'อ้างกรมธรรม์ ' + of.map(planName).join('/') + ' แต่เรื่องที่ตอบคือ ' + [...about].map(planName).join(', '));

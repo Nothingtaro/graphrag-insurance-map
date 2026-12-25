@@ -43,7 +43,7 @@ const BREAK = {
   // the two sides of the driver's fault swapped, in answers that state both
   'กลับด้านความประมาท': { kinds: ['reversed'], make: c => /(?:ถ้า|หาก)[^\n]{0,20}ไม่ได้ประมาท/.test(c.a) && /(?:ถ้า|หาก)คนขับรถเราประมาท/.test(c.a)
     ? [c.a.replace(/ไม่ได้ประมาท/g, '\u0001').replace(/((?:ถ้า|หาก)คนขับรถเรา)ประมาท/g, '$1ไม่ได้ประมาท').split('\u0001').join('ประมาท')] : [] },
-  'อ้างข้อที่ไม่มีจริง': { kinds: ['cite_unknown'], make: c => cites(c.a).slice(0, 1).map(k => swap(c.a, k, 't1_zz_99')) },
+  'อ้างข้อที่ไม่มีจริง': { kinds: ['cite_unknown'], make: c => cites(c.a).slice(0, 1).map(k => swap(c.a, k, c.a.length % 2 ? 't1_zz_99' : 'constructor')) },   // the second is a name every object has
   'อ้างข้อที่มีแต่หัวเรื่อง': { kinds: ['cite_empty'], loose: true, make: c => cites(c.a).slice(0, 1).map(k => swap(c.a, k, 'ev1_s4_2')) },
   'ลบข้ออ้างอิงทั้งหมด': { kinds: ['no_cite'], make: c => c.x.covs.length ? [c.a.replace(/\s*\[\[[a-z0-9_]+\]\]/g, '')] : [] }
 };

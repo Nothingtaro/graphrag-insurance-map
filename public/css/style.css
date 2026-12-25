@@ -648,7 +648,7 @@ body.chat-wide .msgs{padding-top:32px}
   .brand-name{font-size:15.5px}
   body[data-screen="chat"] .crumb:not([hidden]){display:flex;align-items:center;min-width:0}
   body[data-screen="chat"] .brand:has(.crumb:not([hidden])) .brand-name{display:none}
-  .chat-title{max-width:100%;margin-left:-6px;padding:0 4px 0 6px;font-size:15.5px}
+  .chat-title{max-width:calc(100% + 6px);margin-left:-6px;padding:0 4px 0 6px;font-size:15.5px}
   .crumb input.rename{width:100%}
   .h-tools{gap:0}
 

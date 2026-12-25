@@ -1080,7 +1080,7 @@
         ? `<button type="button" class="cchip" data-cite="${id}">${esc(chipLabel(id))}</button>` : BAD_CITE)
       .replace(/\[\[[^\]]*$/, '');
   }
-  const citable = (id, allowed) => !!D.clauses[id] && (!allowed || allowed.has(id));
+  const citable = (id, allowed) => Object.hasOwn(D.clauses, id) && (!allowed || allowed.has(id));
   const citesIn = text => [...text.matchAll(/\[\[\s*([a-z0-9_]+)\s*\]\]/gi)].map(m => m[1]);
   // small markdown subset: headings, bullet and numbered lists, tables, bold, inline code.
   // Returned as top-level blocks, so a streamed answer redraws only the block that is still growing (patch below)

@@ -191,7 +191,9 @@ Twelve legal documents are searched alongside the policies: the Motor Vehicle Ac
 
 ## Evaluation
 
-The tests cover the steps that decide what Claude gets to see: how the question is understood, which clauses the search finds, what ends up in the context, and how the policy conditions are evaluated. None of them calls Claude, so they do not grade the wording of the final answer. That is tracked through [answer feedback](#answer-feedback) instead.
+The tests cover the steps that decide what Claude gets to see: how the question is understood, which clauses the search finds, what ends up in the context, and how the policy conditions are evaluated. None of them calls Claude, so they do not grade the final answer.
+
+For that, a separate paid script (`eval/eval_answer.mjs --run`) has Claude answer 49 questions that have a gold answer. In four runs with Haiku 5.5 on 25 December 2026, the main conclusion was right in 48, 48, 48 and 49 of the 49 answers. An AI assistant read them against the gold answers, not a claims expert. The app was corrected on these same questions between the runs, and the prompt changed a little after the last one, so this shows that the known mistakes are fixed, not how often a new question is answered correctly. Real use is tracked through [answer feedback](#answer-feedback).
 
 Each test loads the page's own `route.js`, `search.js`, `rules.js` and `context.js` in Node, so it runs the same code as the browser. The expected results were written by hand from the graph and the policy wording, not taken from search output.
 
@@ -210,7 +212,7 @@ Each test loads the page's own `route.js`, `search.js`, `rules.js` and `context.
 What changed the results (each script writes its full tables and ablations to `out/`):
 
 - Expanding the query with the graph's synonyms gave the largest single gain in clause search, 9 to 11 points of Recall@5. Adding the clause heading and section to the index added 6 points of Recall@1.
-- Pruning the subgraph makes the context 26% smaller on the clause-search questions and 37% smaller on the question-understanding set. The answering clause's text drops out for 2 of the 146 clause-search questions.
+- Pruning the subgraph makes the context 22% smaller on the clause-search questions and 28% smaller on the question-understanding set. The answering clause's text drops out for 2 of the 146 clause-search questions.
 - When the synonym lists find no event, the node search fallback added 7 correct links and no wrong ones on the reworded questions. Six of the seven were held-out rewordings, where the added synonyms had not helped at all.
 - Ranking laws and endorsements together with the policy wording cut plan-wording Recall@1 from 46% to 30%, because short legal sections share common words with almost any question. Down-weighting them did not help. Putting their hits after the plan's top 5, at most 3 of them, kept the plan-wording figures where they were and still brought the answering law or endorsement into the context for 14 of 21 questions. Five deadline nodes that cite the law (time limits for suing, claim payment, initial damages, the CMI policy period) brought two more of those answers into the context.
 - Reading a plan number written as a word ("ประเภทหนึ่ง" for Type 1) brought the answering clause to Claude for 7 more of the 86 reworded questions, and 70 added everyday words for 4 more.
