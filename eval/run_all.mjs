@@ -9,6 +9,7 @@ const root = fileURLToPath(new URL('../', import.meta.url)), node = process.exec
 const js = (f, ...a) => [node, ['eval/' + f + '.mjs', ...a]], py = (...a) => ['python', a];
 const CHECKS = {
   route: ['question understanding', js('eval_route', '--strict')],
+  reworded: ['the gold questions in other words', js('eval_reworded', '--strict')],
   followup: ['follow-up questions', js('eval_followup', '--strict')],
   rules: ['condition rules', js('eval_rules', '--strict')],
   check: ['answer checker', js('eval_check', '--strict')],

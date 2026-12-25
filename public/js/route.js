@@ -13,8 +13,8 @@ function makeRouter(D) {
     ['ev1', ['evประเภท1', 'evชั้น1', 'ev1', 'รถไฟฟ้าประเภท1', 'รถไฟฟ้าชั้น1', 'ไฟฟ้าประเภท1']],
     ['ev2', ['evประเภท2', 'evชั้น2', 'ev2', 'รถไฟฟ้าประเภท2', 'รถไฟฟ้าชั้น2', 'ไฟฟ้าประเภท2']],
     ['ev3', ['evประเภท3', 'evชั้น3', 'ev3', 'รถไฟฟ้าประเภท3', 'รถไฟฟ้าชั้น3', 'ไฟฟ้าประเภท3']],
-    ['p2p',['2+', '2พลัส', 'สองพลัส', 'ประเภท5แบบ2']],
-    ['p3p', ['3+', '3พลัส', 'สามพลัส', 'ประเภท5แบบ3']],
+    ['p2p', ['2+', '2พลัส', 'สองพลัส', '2บวก', 'สองบวก', 'ประเภท5แบบ2']],
+    ['p3p', ['3+', '3พลัส', 'สามพลัส', '3บวก', 'สามบวก', 'ประเภท5แบบ3']],
     ['p1', ['ประเภท1', 'ชั้น1', 'ชั้นหนึ่ง', 'type1']],
     ['p2', ['ประเภท2', 'ชั้น2', 'ชั้นสอง', 'type2']],
     ['p3', ['ประเภท3', 'ชั้น3', 'ชั้นสาม', 'type3']],
@@ -68,8 +68,9 @@ function makeRouter(D) {
   }
   // ---------- phase B nodes: events and factors by synonym, definitions / deadlines / recovery by intent ----------
   // synonyms arrive normalised (lowercase, no spaces) from build_data.py; longest first, a matched span is consumed
+  // "เกียร์ก็พัง" is เกียร์พัง: the particle ก็ says nothing and splits a synonym in two (not the ก็ of เก็บ)
   function longest(text, rows) {
-    let n = norm(text); const out = [];
+    let n = norm(text).replace(/(?<![เแ])ก็/g, ''); const out = [];
     rows.flatMap(r => r.syn.map(a => [a, r.id])).sort((x, y) => y[0].length - x[0].length).forEach(([a, id]) => {
       if (a && n.includes(a)) { n = n.split(a).join('|'); if (!out.includes(id)) out.push(id); }
     });
@@ -164,9 +165,12 @@ function makeRouter(D) {
 
   // what the question names: plans, coverages, general policy topics, and the car if any
   // "ชั้น 1 กับ 3", "ประเภท 2+ หรือ 3+": the second number shares the first one's word
+  // a number written out is read as its digit first ("ประเภทหนึ่ง" = ประเภท 1); "อีกประเภทหนึ่ง" means another kind, not ประเภท 1
+  const DIGIT = { 'หนึ่ง': 1, 'สอง': 2, 'สาม': 3, 'สี่': 4 };
+  const planDigits = text => String(text || '').replace(/(?<!อีก\s*)(ชั้น|ประเภท)(?:ที่)?\s*(หนึ่ง|สอง|สาม|สี่)/g, (_, w, n) => w + DIGIT[n]);
   function expandPlanList(text) {
     const re = /(ชั้น|ประเภท)\s*([1-5]\+?)\s*(กับ|หรือ|และ|vs\.?|,)\s*([1-5]\+?)(?![0-9.])/gi;
-    let prev, t = String(text || '');
+    let prev, t = planDigits(text);
     do { prev = t; t = t.replace(re, '$1$2 $3 $1$4'); } while (t !== prev);
     return t;
   }

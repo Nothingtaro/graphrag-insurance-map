@@ -10,6 +10,7 @@ node eval/eval_route.mjs --strict          # E1 (= npm run eval); --ablate: cont
 node eval/eval_retrieval.mjs               # M1: Recall@k / MRR per search config → out/eval/eval_retrieval.md
 node eval/eval_retrieval.mjs --context     # M1 end to end: gold clause in the context build() sends, with/without pruning
 node eval/eval_retrieval.mjs --paraphrase  # M2: router labels on reworded questions, and node search (B1)
+node eval/eval_reworded.mjs --strict       # the gold questions in other words; --list: where the router reads them differently
 node eval/eval_rules.mjs --strict          # M3: rule evaluator on fact scenarios
 node eval/eval_followup.mjs --strict       # follow-up questions: what carries over from earlier turns
 node eval/eval_check.mjs --strict          # answer checker on real answers, and on copies broken on purpose
@@ -27,6 +28,7 @@ The questions and expected results are in `cases/`. The scripts that read them:
 |---|---|
 | `cases/questions.json`, `eval_route.mjs` | E1 eval set: runs the page's `route.js` and `context.js` (the exact context sent to Claude) on test questions and writes `out/eval/eval.md`; `--ablate` compares context size and gold-clause recall with each retrieval step on its own |
 | `cases/retrieval.json`, `cases/paraphrase.json`, `eval_retrieval.mjs` | M1: Recall@k / MRR of text search per configuration (A1 headings, B2 expansion); `--context`: the same queries end to end through `build()`, with and without subgraph pruning, the next part of a split clause, and sending each text once; M2 (`--paraphrase`): router recall when the same question is asked in other words, and what node search (B1) adds |
+| `cases/reworded.json`, `eval_reworded.mjs` | 88 rewordings of 44 gold questions, by an agent that saw only the questions: same plans, and the answering clause still sent. The vocabulary was corrected after reading its misses, so it is a regression test now |
 | `cases/scenarios.json`, `eval_rules.mjs` | M3: facts → expected outcome for the rule evaluator (`public/js/rules.js`), each case citing the clause that decides it |
 | `cases/followup.json`, `eval_followup.mjs` | Short conversations → the plan, coverage, topic and facts the last message should be answered with (`public/js/situation.js`). Written together with the code, so a regression test rather than a benchmark |
 | `cases/check.json`, `eval_check.mjs` | Answers Claude wrote, with what a reader found wrong in them → does the page's `check.js` flag it, and nothing else |
@@ -34,7 +36,8 @@ The questions and expected results are in `cases/`. The scripts that read them:
 | `lint_graph.mjs` | E1: semantic checks of the graph that reference checks cannot catch (contradictions, wording drift, ambiguous synonyms) |
 | `check_bm25.mjs` | Runs the page's BM25 (`public/js/search.js`) on the example questions, to check the "text search only" comparisons |
 | `chat_replay.mjs` | Plays a conversation through the page's own code without a browser; shared by `eval_followup.mjs`, `eval_check.mjs` and `eval_answer.mjs` |
-| `dense_ablation.mjs` | A2: dense and hybrid (RRF) retrieval measured against BM25; an experiment, not used by the app |
+| `semantic_search.mjs` | Experiment, not used by the app: does adding hits by meaning (bge-m3) bring more answering clauses to Claude, and does the model name the right event? Needs `models/Xenova/bge-m3/` and transformers.js, see the top of the file |
+| `dense_ablation.mjs` | A2, the earlier experiment: which embedding model, and rank merging (RRF) against BM25 |
 | `run_all.mjs` | `npm test`: the free checks side by side, with the output of any that fail |
 
 ## Reports (`../tools/`)

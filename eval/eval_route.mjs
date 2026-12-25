@@ -32,6 +32,8 @@ const rows = Q.map(q => {
   if (q.plans) { const a = [...r.plans].sort().join(','), b = [...q.plans].sort().join(','); if (a !== b) fails.push(`plans ได้ [${a}] ต้องการ [${b}]`); }
   (q.covs || []).forEach(c => { if (!r.covs.includes(c)) fails.push(`cov ${c} ไม่ถูกจับ (ได้ [${r.covs}])`); });
   (q.topics || []).forEach(t => { if (!r.topics.includes(t)) fails.push(`topic ${t} ไม่ถูกจับ (ได้ [${r.topics}])`); });
+  // events and factors decide the facts, so where a question lists them the router must find exactly those
+  ['events', 'factors'].forEach(k => { if (q[k] && [...r[k]].sort().join() !== [...q[k]].sort().join()) fails.push(`${k} ได้ [${r[k]}] ต้องการ [${q[k]}]`); });
   (q.flags || []).forEach(f => { if (!flags.includes(f)) fails.push(`flag ${f} ไม่ขึ้น (ได้ [${flags}])`); });
   (q.noflags || []).forEach(f => { if (flags.includes(f)) fails.push(`flag ${f} ไม่ควรขึ้น`); });
   (q.qtype || []).forEach(t => { if (!(r.qtype || []).includes(t)) fails.push(`qtype ${t} ไม่ถูกจับ (ได้ [${r.qtype}])`); });

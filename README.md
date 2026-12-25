@@ -195,8 +195,9 @@ Each test loads the page's own `route.js`, `search.js`, `rules.js` and `context.
 
 | What is tested | Test data | A case passes when | Result |
 |---|---|---|---|
-| Question understanding | 109 hand-written questions | The router finds every expected label: plans, coverage topics, flags such as EV, question type, and whether the question is out of scope or off topic. For the 29 questions that have a gold clause, that clause must also be among the clauses sent to Claude. | 109/109 |
+| Question understanding | 115 hand-written questions | The router finds every expected label: plans, coverage topics, flags such as EV, question type, and whether the question is out of scope or off topic. For the 29 questions that have a gold clause, that clause must also be among the clauses sent to Claude. | 115/115 |
 | Understanding of reworded questions | 84 rewordings of those questions. Half were used to choose synonyms and half were held out. | Every expected plan, coverage, event and risk factor is found | 57/84, up from 46 before the synonym additions and node search |
+| Gold questions in other words | 88 rewordings of 44 gold questions, written by a separate agent that did not see the project | The router finds the same plans, and the answering clause reaches Claude with its text (86 have one) | Plans 88/88, up from 63. Clause 85/86, up from 74 |
 | Clause search | 146 questions in everyday language, each labelled with the clause that answers it. 125 are answered by a plan's own wording and 21 by an endorsement or a law. | Recall@5 counts the questions whose answering clause is in the top 5 results. MRR@10 averages 1/rank of the first answering clause in the top 10. For the 21, the answer counts as found when it is among the up to 8 hits the search returns. | Plan wording: Recall@5 78%, MRR@10 0.58 (plain BM25: 66%, 0.45). Endorsements and laws: 12/21 |
 | Context sent to Claude | The same 146 questions | The full text of the answering clause is in the final context, after pruning | 134/146 (plan wording 120/125, endorsements and laws 14/21) |
 | Condition rules | 72 scenarios, each a plan, a coverage and a set of facts | The rule evaluator returns the expected outcome (covered, covered with conditions, not covered, excluded or depends) and, where the scenario gives them, the expected deductible and follow-up question. For the 21 scenarios written as a question, the facts read from the question must match as well. | 72/72 |
@@ -210,14 +211,16 @@ What changed the results (each script writes its full tables and ablations to `o
 - Pruning the subgraph makes the context 26% smaller on the clause-search questions and 37% smaller on the question-understanding set. The answering clause's text drops out for 2 of the 146 clause-search questions.
 - When the synonym lists find no event, the node search fallback added 7 correct links and no wrong ones on the reworded questions. Six of the seven were held-out rewordings, where the added synonyms had not helped at all.
 - Ranking laws and endorsements together with the policy wording cut plan-wording Recall@1 from 46% to 30%, because short legal sections share common words with almost any question. Down-weighting them did not help. Putting their hits after the plan's top 5, at most 3 of them, kept the plan-wording figures where they were and still brought the answering law or endorsement into the context for 14 of 21 questions. Five deadline nodes that cite the law (time limits for suing, claim payment, initial damages, the CMI policy period) brought two more of those answers into the context.
-- Dense retrieval (bge-m3 with RRF) was tested and left out. It raised clause-search Recall@5 by 8 points, but on the 17 gold-clause questions of the understanding set it fell from 100% to 82%, and it needs a 587 MB model running on a server.
+- Reading a plan number written as a word ("ประเภทหนึ่ง" for Type 1) brought the answering clause to Claude for 7 more of the 86 reworded questions, and 70 added everyday words for 4 more.
+- Search by meaning (the bge-m3 model) was tested twice and left out. Merged with the word search, it raised Recall@5 by 8 points, but on 17 gold-clause questions of the understanding set it fell from 100% to 82%. Added after the word search's own hits, it brings the answering clause to Claude for at most 2 more of 304 questions. When the router finds no event, the model often confuses "we hit them" with "they hit us". It would also need a 570 MB model and about 1 GB of memory on the server.
 
-Two caveats. The clause-search questions were written by someone who had seen the synonym lists, so the expansion gain may be optimistic. The pruning threshold and the limit of 3 hits from laws and endorsements were also tuned on those same questions.
+Three caveats. The clause-search questions were written by someone who had seen the synonym lists, so the expansion gain may be optimistic. The everyday words were added after reading what the 88 reworded questions missed, so that result shows the known cases are fixed, not how new wording does: on the 84 older rewordings, the same words changed nothing. The pruning threshold and the limit of 3 hits from laws and endorsements were also tuned on those same questions.
 
 ```bash
 npm test                                    # every check below that needs no API call, at once
 node eval/eval_route.mjs --strict           # question understanding, fails on regression (--ablate: context size per retrieval step)
 node eval/eval_retrieval.mjs                # clause search per search config (--context: context sent to Claude, --paraphrase: reworded questions)
+node eval/eval_reworded.mjs --strict        # gold questions in other words
 node eval/eval_rules.mjs --strict           # condition rules
 node eval/lint_graph.mjs --strict           # graph consistency
 node eval/eval_followup.mjs --strict        # follow-up questions

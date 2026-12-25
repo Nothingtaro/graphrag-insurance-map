@@ -126,6 +126,13 @@
     {"id": "vh-05", "tag": "vehicle_ice", "q": "อีซูซุ ดีแม็กซ์ อีวี ชั้น 1 แบตเสีย", "plans": ["ev1"], "noflags": ["ask_vehicle", "not_bev"]},
     {"id": "vh-06", "tag": "vehicle_ice", "q": "Toyota Camry EV ชั้น 1 ชนเสา", "plans": ["p1", "ev1"], "flags": ["ask_vehicle"], "_note": "พิมพ์ว่า EV แต่ Camry เป็นไฮบริด: ถามกลับ"},
     {"id": "vh-07", "tag": "vehicle_ice", "q": "Mazda CX-30 ชั้น 1 ไฟไหม้", "plans": ["p1"], "covs": ["fire"], "flags": ["not_bev"]},
-    {"id": "vh-08", "tag": "vehicle_ice", "q": "Suzuki e Vitara ชั้น 2 รถหาย", "plans": ["ev2"], "covs": ["theft"]}
+    {"id": "vh-08", "tag": "vehicle_ice", "q": "Suzuki e Vitara ชั้น 2 รถหาย", "plans": ["ev2"], "covs": ["theft"]},
+
+    {"id": "wd-01", "tag": "wording", "q": "ประกันประเภทหนึ่งกับประเภทที่สาม น้ำท่วมต่างกันไหม", "plans": ["p1", "p3"], "covs": ["flood"], "qtype": ["compare"]},
+    {"id": "wd-02", "tag": "wording", "q": "ทำประกันรถเพิ่มอีกประเภทหนึ่งได้ไหม", "plans": [], "_note": "อีกประเภทหนึ่ง = อีกชนิด ไม่ใช่ประเภท 1"},
+    {"id": "wd-03", "tag": "wording", "q": "ประเภทสองพลัส โดนมอเตอร์ไซค์ชนแล้วซิ่งหนี", "plans": ["p2p"], "events": ["evt_hit_run"], "factors": ["fault_fled"], "_note": "ซิ่งหนี ไม่ใช่แข่งรถ"},
+    {"id": "wd-04", "tag": "wording", "q": "ชั้น 1 รถชนกัน ไม่ใช่ความผิดเรา ต้องจ่ายส่วนแรกไหม", "plans": ["p1"], "factors": ["fault_theirs"]},
+    {"id": "wd-05", "tag": "wording", "q": "รถไฟฟ้าประเภทหนึ่ง แบตเก็บไฟไม่อยู่ เคลมได้ไหม", "plans": ["ev1"], "events": ["evt_batt_degrade"], "_note": "ตัดคำว่า ก็ ต้องไม่ตัดกลางคำ เก็บ"},
+    {"id": "wd-06", "tag": "wording", "q": "ชั้น 1 ยางมันระเบิดกลางทาง จ่ายไหม", "plans": ["p1"], "events": [], "_note": "ระเบิดเฉย ๆ ไม่ใช่ก่อการร้าย"}
   ]
 }
