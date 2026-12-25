@@ -114,7 +114,7 @@ for (const { at, g } of cells) {
   if (g.s === 'N') {
     const pay = ds.filter(id => PAYLOAD.has(kindOf(id)) || ['deductible', 'limit'].includes(ruleType(id)));
     if (pay.length) add('grant_n_payload', `${at} สถานะ N แต่มี ${pay.map(id => `${id} (${kindOf(id)})`).join(', ')}`, [at, ...pay]);
-    const noop = ds.filter(id => NOOP_IN_N.has(kindOf(id)));
+    const noop = ds.filter(id => NOOP_IN_N.has(kindOf(id)) && ruleType(id) !== 'extend');   // an endorsement does change an N cell
     if (noop.length) add('grant_n_rules', `${at} สถานะ N แต่มี ${noop.map(id => `${id} (${kindOf(id)})`).join(', ')}`, [at, ...noop]);
     if (!ds.some(id => kindOf(id) === 'why')) add('grant_n_no_why', `${at} สถานะ N ไม่มี detail ชนิด why`, [at]);
     if (/^\s*คุ้มครอง/.test(g.sum || '')) add('grant_status_sum', `${at} สถานะ N แต่สรุปขึ้นต้นว่า "${snip(g.sum, 50)}"`, [at]);
@@ -459,7 +459,7 @@ for (const n of D.deadlines || []) checkNums(`deadline ${n.id}`, [n.when, n.what
 // ================= 9. rules (C1), only when ingest/rules.py has filled them =================
 const FACTS = Array.isArray(D.facts) ? D.facts : D.facts && typeof D.facts === 'object' ? Object.entries(D.facts).map(([id, f]) => ({ id, ...f })) : null;
 const ruled = Object.entries(DET).filter(([, d]) => d.rule);
-const EFFECTS = new Set(['exclude', 'restore', 'deductible', 'recourse', 'limit']);
+const EFFECTS = new Set(['exclude', 'restore', 'deductible', 'recourse', 'limit', 'extend']);
 if (FACTS && (FACTS.length || ruled.length)) {
   const factIds = new Set(FACTS.map(f => f.id));
   const usedFacts = new Set();

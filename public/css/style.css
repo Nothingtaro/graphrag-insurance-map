@@ -361,6 +361,7 @@ body.techmode .tech-on{display:inline}
 
 /* citation chips */
 .cchip{display:inline-flex;align-items:center;gap:4px;height:22px;border:0;background:var(--band);border-radius:999px;padding:0 9px;font-size:13px;line-height:1;cursor:pointer;color:var(--ink-2);margin:0 2px;vertical-align:1px;font-family:inherit;font-weight:500;white-space:nowrap;transition:background .15s var(--ease),color .15s var(--ease)}
+.cchip{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .cchip:hover,.cchip.on{background:var(--ink);color:#fff}
 /* a citation the page cannot check: not a link, and it says so */
 .cchip.bad,.cchip.bad:hover{background:var(--cond-t);color:#8A5508;cursor:default;vertical-align:-4px}

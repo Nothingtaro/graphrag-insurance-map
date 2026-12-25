@@ -96,11 +96,13 @@ function makeRules(D) {
       .map(id => ({ id, amount: rule(id).effect.amount || null, status: st(eff[id]) }));
     const recourse = lifted.filter(x => x.recourse).map(x => ({ id: x.by, of: x.id, status: x.status === 'yes' ? 'applies' : 'unknown' }));
     const excl = ids.filter(id => typeOf(id) === 'exclude').map(id => eff[id]);
+    // an endorsement the user has bought covers what the plan itself does not
+    const extended = ids.some(id => typeOf(id) === 'extend' && eff[id] === true);
     let outcome;
-    if (g.s === 'N') outcome = 'not_covered';
+    if (g.s === 'N' && !extended) outcome = 'not_covered';
     else if (excl.includes(true)) outcome = 'excluded';
     else if (excl.includes(null)) outcome = 'depends';
-    else if (g.s === 'K' || deductibles.length || limits.length || recourse.length) outcome = 'covered_with_conditions';
+    else if (g.s !== 'C' || deductibles.length || limits.length || recourse.length) outcome = 'covered_with_conditions';
     else outcome = 'covered';
     return { ids, base, play, eff, w, lifted, deductibles, limits, recourse, outcome };
   }
@@ -115,7 +117,7 @@ function makeRules(D) {
     const given = Object.fromEntries(Object.entries(facts || {}).filter(([k, b]) => FACT[k] && typeof b === 'boolean'));
     const out = { plan, cov, status: g.s, outcome: x.outcome, given, facts: v, applied: [], restored: [], lifted: x.lifted,
       deductibles: x.deductibles, limits: x.limits, recourse: x.recourse, cleared: [], unknown: [], missing: [] };
-    if (g.s === 'N') return out;
+    if (x.outcome === 'not_covered') return out;
     x.ids.forEach(id => {
       const fired = lifts(id) ? x.lifted.some(l => l.by === id && l.status === 'yes') : x.eff[id] === true;
       if (fired) out.applied.push(id);
@@ -142,6 +144,7 @@ function makeRules(D) {
   // ---------- facts a question states ----------
   // a factor the router found is true, false when a negation directly precedes the synonym it matched ("ไม่ได้เมา")
   const NEG = ['ไม่ได้เป็น', 'ไม่ได้มี', 'ไม่ได้', 'ไม่มี', 'ไม่ใช่', 'ไม่เคย', 'มิได้', 'มิใช่', 'ไม่'];
+  const CAN_BUY = /^(?:เพิ่ม)?(?:ได้|ดี|คุ้ม|เท่าไ|กี่บาท|ราคา|ไหม|มั้ย|ยังไง|ที่ไหน)/;
   function factsFrom(R, text) {
     const r = R && typeof R.route === 'function' ? R.route(text) : (R || {});
     const n = norm(text), out = {};
@@ -149,9 +152,11 @@ function makeRules(D) {
     (r.events || []).forEach(e => FACTS.forEach(f => { if ((f.events || []).includes(e)) out[f.id] = true; }));
     (r.factors || []).forEach(id => {
       if (!FACT[id]) return;
-      const syn = ((D.factors || []).find(f => f.id === id) || { syn: [] }).syn.map(norm).filter(Boolean);
-      const at = [];
-      syn.forEach(s => { for (let i = n.indexOf(s); i >= 0; i = n.indexOf(s, i + 1)) at.push(i); });
+      const node = (D.factors || []).find(f => f.id === id) || { syn: [] }, syn = node.syn.map(norm).filter(Boolean);
+      const at = [], asked = [];
+      // "ซื้อน้ำท่วมเพิ่มได้ไหม" asks whether it can be bought; it does not say the policy has it
+      syn.forEach(s => { for (let i = n.indexOf(s); i >= 0; i = n.indexOf(s, i + 1)) (node.type === 'policy' && CAN_BUY.test(n.slice(i + s.length)) ? asked : at).push(i); });
+      if (asked.length && !at.length) return;
       out[id] = !at.length || at.some(i => !NEG.some(w => n.slice(0, i).endsWith(w)));
     });
     // "กรมธรรม์ระบุชื่อผู้ขับขี่ แต่คนขับไม่ได้ระบุชื่อ": the named-driver words name the policy type, not who drove
@@ -175,6 +180,7 @@ function makeRules(D) {
       g.details.filter(id => (D.details[id] || {}).kind === 'why').forEach(id => lines.push('เหตุผล: ' + nameOf(id) + ' ' + cite(id)));
       return lines;
     }
+    res.applied.filter(id => rule(id).effect.type === 'extend').forEach(id => lines.push('แผนนี้เองไม่คุ้มครอง แต่กรมธรรม์มีส่วนที่ซื้อเพิ่ม จึงคุ้มครอง: ' + nameOf(id) + ' ' + cite(id)));
     res.applied.filter(id => rule(id).effect.type === 'exclude').forEach(id => lines.push('เข้าข้อยกเว้น: ' + nameOf(id) + ' ' + cite(id)));
     res.unknown.filter(u => u.type === 'exclude').forEach(u => lines.push('อาจเข้าข้อยกเว้น: ' + nameOf(u.id) + ' ' + cite(u.id)));
     const pay = ' (บริษัทจ่ายผู้เสียหายก่อน แล้วเรียกเงินคืนจากผู้เอาประกันภัย)';

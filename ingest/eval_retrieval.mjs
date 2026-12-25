@@ -304,7 +304,8 @@ function context() {
   const CX = mkContext(D, { router: R, search: mkSearch(D), rules: mkRules ? mkRules(D) : null });
   const withText = o => { const got = new Set(); JSON.stringify(o, (k, v) => { if (v && typeof v === 'object' && v.clause_id && v.text) got.add(v.clause_id); return v; }); return got; };
   const hit = (ks, q) => [...ks].some(k => q.gold.some(id => same(k, id)));
-  const VARIANTS = [['pruned', 'ค่าที่ใช้จริง (D1 ตัดกราฟย่อย)', {}], ['full', 'ไม่ตัดกราฟย่อย', { prune: false }]];
+  const VARIANTS = [['pruned', 'ค่าที่ใช้จริง (D1 ตัดกราฟย่อย)', {}], ['full', 'ไม่ตัดกราฟย่อย', { prune: false }],
+    ['single', 'ไม่ดึงชิ้นถัดไป (Q4)', { siblings: 0 }], ['repeat', 'ไม่ตัดข้อความซ้ำ (Q4)', { once: false }]];
   const rows = RQ.map(q => Object.fromEntries(VARIANTS.map(([id, , opt]) => {
     const b = CX.build(q.q, null, opt);
     return [id, { size: JSON.stringify(b.ctx).length, cite: hit(b.allowed, q), text: hit(withText(b.ctx), q) }];

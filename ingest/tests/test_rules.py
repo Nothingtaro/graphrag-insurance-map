@@ -107,6 +107,11 @@ class Invalid(unittest.TestCase):
         self.assertNotIn("partial", d["details"]["exc_t5"]["rule"])
         self.assertIn("partial", errors(rules_=dict(RULES, ex=dict(RULES["ex"], partial="yes"))))
 
+    def test_extend(self):
+        d = run(rules_=dict(RULES, ex={"when": "drunk", "effect": {"type": "extend"}}, exc={"when": "named", "effect": {"type": "exclude"}}))
+        self.assertEqual(d["details"]["ex_t5"]["rule"]["effect"], {"type": "extend"})
+        self.assertIn("rule ex", errors(rules_=dict(RULES, ex={"when": "drunk", "effect": {"type": "extend", "amount": 5}})))
+
     def test_bad_effect(self):
         cases = [{"type": "ban"}, {"type": "deductible", "amount": "2000"}, {"type": "deductible", "amount": True},
                  {"type": "deductible"}, {"type": "restore"}, {"type": "exclude", "amount": 5}]

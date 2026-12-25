@@ -228,11 +228,48 @@ function makeContext(D, deps) {
     return [...new Set(out)].slice(0, 10);
   }
 
+  // Q4: a long clause is cut into parts (t1_s1_7_2_p1 ...), and the part that answers is often the one after the part that
+  // was found. On M1 (eval_retrieval.mjs --context) the next part of up to 2 clauses already sent brings the gold text in
+  // for 134/146 questions instead of 131, at about 1,000 characters; three more search hits instead give 132 at 1,700
+  const nextPart = k => { const m = /^(.*_p)(\d+)$/.exec(k), n = m && m[1] + (+m[2] + 1); return n && D.clauses[n] ? n : null; };
+  function textsIn(o, out) {
+    if (Array.isArray(o)) o.forEach(x => textsIn(x, out));
+    else if (o && typeof o === 'object') { if (o.clause_id && o.text) out.push(o.clause_id); Object.values(o).forEach(x => textsIn(x, out)); }
+    return out;
+  }
+  // text hits first, best match first; then the clauses the graph brought
+  function continued(ctx, max) {
+    const sent = [...new Set([...ctx.text_hits.map(x => x.clause_id), ...textsIn(ctx, [])])], out = [];
+    sent.forEach(k => { const n = nextPart(k); if (n && out.length < max && !sent.includes(n) && !out.some(x => x.clause_id === n)) out.push({ after: k, ...clauseOut(n) }); });
+    return out;
+  }
+  // Q4: the same clause can be a text hit, a condition of the coverage and part of the scenario. Its text is sent once, in
+  // the most trusted place; elsewhere only its id and name stay. The same goes for a condition's description.
+  const HOME = ['graph_facts', 'policy_terms', 'comparisons', 'scenario', 'definitions', 'deadlines', 'recovery', 'vehicle', 'text_hits', 'continued'];
+  function sendOnce(ctx) {
+    const clauses = new Set(), details = new Set();
+    const once = o => {
+      if (Array.isArray(o)) return o.map(once);
+      if (!o || typeof o !== 'object') return o;
+      if (o.clause_id && o.text) {
+        if (clauses.has(o.clause_id)) { const { document, heading, page, text, meaning, ...rest } = o; return rest; }
+        clauses.add(o.clause_id);
+      } else if (o.description && D.details[o.id]) {
+        if (details.has(o.id)) return { id: o.id, type: o.type, name: o.name };
+        details.add(o.id);
+      }
+      return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, once(v)]));
+    };
+    const keys = Object.keys(ctx), done = {};
+    [...HOME.filter(k => keys.includes(k)), ...keys.filter(k => !HOME.includes(k))].forEach(k => { done[k] = once(ctx[k]); });
+    keys.forEach(k => { ctx[k] = done[k]; });
+  }
+
   // build(text): the page-side retrieval for one question (one Claude call, no tools needed)
   // opt.carry = makeSituation().merge(...): the question filled in from the conversation (route, facts, search text)
   function build(text, h, opt) {
     // B1 (suggest) on: on the paraphrase set (M2) it added 7 right nodes (6 on held-out items), 0 wrong, 2 near misses
-    h = hk(h); opt = Object.assign({ prune: true, paths: true, definitions: true, suggest: true, diff: true, rules: true }, opt || {});
+    h = hk(h); opt = Object.assign({ prune: true, paths: true, definitions: true, suggest: true, diff: true, rules: true, siblings: 2, once: true }, opt || {});
     const allowed = new Set(), allow0 = h.allow;
     h.allow = ids => { ids.forEach(k => allowed.add(k)); allow0(ids); };
     const carry = opt.carry || null, query = carry ? carry.query : text, unsure = carry ? carry.unsure : [];
@@ -349,6 +386,8 @@ function makeContext(D, deps) {
       if (used.length) { ctx.definitions_used = used; h.allow(used.map(d => d.clause_id)); }
     }
     if (opt.paths) { const p = evidencePaths(ctx, scen, focus); if (p.length) ctx.evidence_paths = p; }
+    if (opt.siblings) { const more = continued(ctx, opt.siblings); if (more.length) { ctx.continued = more; h.allow(more.map(c => c.clause_id)); } }
+    if (opt.once) sendOnce(ctx);
     return { ctx, R, entries, allowed: [...allowed],
       linked: plansIn.length + covsIn.length + topicsIn.length + found.length + R.definitions.length > 0 || !!vehicle || R.deadlines || R.recovery };
   }

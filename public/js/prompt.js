@@ -1,6 +1,7 @@
 // What the page asks Claude: the rules, the retrieved data, how to write the answer, the question. No DOM in here, so
 // ingest/eval_answer.mjs --run sends exactly the message the page sends.
 //   message({ text, ctx, table })   the last user message; without ctx = a follow-up answered from the conversation alone
+//   tidy(text)                      the answer with citations written the wrong way put right
 //   shown(cells, compared, carry)   the plan x coverage pairs shown next to the answer; asTable(list) = shown as a table
 // eslint-disable-next-line no-unused-vars
 function makePrompt(D) {
@@ -15,6 +16,7 @@ function makePrompt(D) {
     'vehicle คือรถที่ระบบจับได้จากคำถาม: electric=true ใช้เงื่อนไขรถยนต์ไฟฟ้า (EV), electric=false ใช้เงื่อนไขปกติ ถ้าผู้ใช้ระบุรุ่นรถ ให้บอกสั้น ๆ ในประโยคแรกว่ารุ่นนั้นใช้เงื่อนไขแบบไหน และอ้าง vehicle.definition เมื่อมี (นิยาม "รถยนต์" ในเงื่อนไข EV คือรถที่ขับเคลื่อนด้วยไฟฟ้าจากแบตเตอรี่เท่านั้น)',
     'flags: not_bev = รถเป็นไฮบริด/ปลั๊กอินไฮบริด/สันดาป จึงใช้เงื่อนไขปกติ ไม่ใช่เงื่อนไข EV (เช่นกติกาแบตเตอรี่ของ EV ไม่ใช้กับรถคันนี้) · ask_vehicle = ชื่อรุ่นหรือยี่ห้อนี้มีทั้งแบบไฟฟ้าล้วนและแบบอื่น ข้อมูลมีทั้งสองเงื่อนไข ถ้าคำตอบต่างกัน ให้สรุปสั้น ๆ ทั้งสองแบบแล้วถามกลับว่ารถเป็นไฟฟ้าล้วนหรือไม่ ถ้าเหมือนกันตอบได้เลย · unknown_vehicle = ระบบไม่รู้จักรุ่นรถในคำถาม ถ้าคำตอบขึ้นกับว่าเป็นรถไฟฟ้าล้วนหรือไม่ ให้ถามกลับ ห้ามเดาจากความรู้ทั่วไป · ev_no_variant = ผู้ใช้มีรถไฟฟ้าแต่ถามแผน 2+ 3+ หรือ 4 ซึ่งไม่มีเงื่อนไขฉบับรถยนต์ไฟฟ้าในข้อมูล ให้บอกข้อนี้ และตอบจากเงื่อนไขของแผนที่ถามโดยระบุว่าเป็นเงื่อนไขทั่วไป',
     'clause ที่มี heading คือส่วนหนึ่งของข้อที่ยาว heading บอกว่าข้อความนั้นอยู่ใต้ข้อไหน ใช้ประกอบการตีความ (เช่น อยู่ใต้ข้อยกเว้น แปลว่าเป็นกรณีที่ไม่คุ้มครอง)',
+    'ข้อความของแต่ละข้อส่งครั้งเดียว: clause ที่มีแค่ clause_id กับ ref คือข้อที่ข้อความเต็มอยู่ที่อื่นในข้อมูลชุดนี้ ให้อ่านจากที่นั้นและอ้างได้ตามปกติ เงื่อนไขที่มีแค่ id กับ name ก็เช่นกัน · continued คือส่วนถัดไปของข้อที่ยาวจนถูกแบ่ง (after = ส่วนที่อยู่ก่อนหน้า) อาจไม่เกี่ยวกับคำถามก็ได้',
     'graph_facts.other_details คือเงื่อนไขอื่นของช่องเดียวกันที่ไม่เกี่ยวกับคำถามโดยตรง ระบบจึงส่งแค่ชื่อ ห้ามสรุปว่าไม่มีเงื่อนไขอื่น และห้ามอ้างอิงเรื่องเหล่านั้นเป็นข้อเท็จจริง ถ้าผู้ใช้ถามถึง ให้ชวนถามเจาะเรื่องนั้น',
     'evidence_paths คือเส้นทางในกราฟจากแผนไปถึงข้อในเล่ม ใช้เรียงเหตุผลของคำตอบตามเส้นทางนี้ และอ้าง clause_id ปลายทางของเส้นทางที่ใช้',
     'plan_diff คือความต่างของสองแผนที่ผู้ใช้เทียบ (เงื่อนไขที่มีแค่แผนเดียว และเงื่อนไขเดียวกันที่ถ้อยคำต่างกัน) identical คือเรื่องที่เหมือนกันทุกอย่าง ตอบความต่างจาก plan_diff ก่อน',
@@ -73,5 +75,8 @@ function makePrompt(D) {
       ? RAG_RULES + '\n\nข้อมูลที่ระบบค้นมาให้ (JSON):\n' + JSON.stringify(ctx) + '\n\n' + ANSWER_STYLE + (table ? '\n' + TABLE_NOTE : '')
       : RAG_RULES + '\n\n' + ANSWER_STYLE + '\n\n' + FOLLOW_UP_RULE) + '\n\nคำถามล่าสุดของผู้ใช้: ' + text;
   }
-  return { message, shown, asTable };
+  // Claude now and then writes a citation as a markdown link, [ค่าเสียหายเบื้องต้น](cmi_g_4): the words stay, the link
+  // becomes the citation the page knows
+  const tidy = text => String(text || '').replace(/(?<!\[)\[([^\[\]\n]+)\]\(\s*([a-z0-9_]+)\s*\)/gi, (all, words, id) => D.clauses[id] ? words + ' [[' + id + ']]' : all);
+  return { message, shown, asTable, tidy };
 }

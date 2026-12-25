@@ -57,7 +57,7 @@ function makeChecker(D, rules) {
   const headingOnly = k => { const t = D.clauses[k].text.trim(); return t.length < 60 && !t.includes('\n') && /^ข้อ\s*\d+\./.test(t); };
 
   // ---------- covered or not, as the answer says it ----------
-  const NEG = /ไม่(?:ให้ความ|ได้รับความ|ได้รับการ|อยู่ในความ|มีความ|ได้)?(?:คุ้มครอง|ชดใช้)|ไม่จ่าย|เคลม[^\s]{0,12}ไม่ได้|ไม่สามารถเคลม/g;
+  const NEG = /ไม่(?:ให้ความ|ได้รับความ|ได้รับการ|อยู่ในความ|มีความ|ได้)?(?:คุ้มครอง|ชดใช้)|ไม่จ่าย|เคลม(?:(?!ได้|เพราะ|ถ้า|หาก|แต่|ที่ไม่)[^\n]){0,60}ไม่ได้(?=ค่ะ|คะ|นะ|เลย|\s|$)|ไม่สามารถเคลม/g;
   const POS = /(?<!ความ|เงื่อนไข|ข้อตกลง)คุ้มครอง|(?:ได้รับ|อยู่ใน)ความคุ้มครอง|(?:บริษัท|ประกัน)[^\s]{0,14}(?:จ่าย|ชดใช้)|เคลม[^\s]{0,12}ได้/;
   // "ถ้าเป็นประเภท 3" names the plan; it is not a condition on what happened
   const PLAN_IF = /(?:ถ้า|หาก)(?:เป็น|ทำ|มี)?\s*(?:แผน|ประกัน)?\s*(?:EV\s*)?(?:ประเภท|ชั้น)/g;
@@ -150,6 +150,8 @@ function makeChecker(D, rules) {
     // insured covers only some of them) is not a contradiction, only something the rules cannot confirm
     const openExcl = of => of.some(x => D.grants[x.p][x.c].details.some(id => { const d = D.details[id];
       return d.kind === 'excl' && !x.r.applied.includes(id) && (!d.rule || d.rule.partial) && d.clauses.some(k => cited.includes(k)); }));
+    // a bought endorsement covers what the plan itself does not: "ประเภท 2 เดิมไม่คุ้มครอง" is true as well
+    const planItself = of => of.some(x => D.grants[x.p][x.c].s === 'N' && x.r.outcome !== 'not_covered');
     if (cells.length && !cited.length) add('no_cite', 'high', 'ทั้งคำตอบ', 'ไม่มีข้ออ้างอิงเลย');
     ['own', 'third'].forEach(side => {
       const of = cells.filter(x => SIDE[x.c] === side), want = uniq(of.map(x => EXPECT[x.r.outcome]));
@@ -159,7 +161,7 @@ function makeChecker(D, rules) {
       const firm = st.filter(s => !s.cond && s.pos !== s.neg), where = side === 'own' ? 'รถของผู้ถาม' : 'ความเสียหายของคู่กรณี';
       if (want.length === 1) {
         if (want[0] === 'dep') { if (st.length && !COND.test(text)) add('outcome', 'high', where, 'ตอบเป็นข้อยุติ ทั้งที่ผลยังขึ้นกับข้อเท็จจริงที่ไม่รู้'); }
-        else if (firm.length && !firm[0][want[0]]) add('outcome', want[0] === 'pos' && openExcl(of) ? 'low' : 'high', where, wrong(want[0]));
+        else if (firm.length && !firm[0][want[0]]) add('outcome', want[0] === 'pos' && (openExcl(of) || planItself(of)) ? 'low' : 'high', where, wrong(want[0]));
         return;
       }
       // plans that differ: only statements that name their plan can be compared

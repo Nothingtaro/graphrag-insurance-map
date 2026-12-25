@@ -4,6 +4,7 @@
 //   node ingest/eval_answer.mjs --run --dry                what --run would send, without calling Claude
 //   node ingest/eval_answer.mjs --grade <file>             grades saved answers again, without calling Claude
 // 1. every gold answer passes its own grading, and the same answer with one thing broken does not
+//    also: the evidence sent for each question holds every clause text exactly once
 // 2. where the gold and the page's rules disagree, or the evidence sent to Claude misses the gold clause (to look at, not a failure)
 // Case: { id, group, turns: [{ q, facts?, a }], gold, must, must_not?, verdict?, cite, strength, official, refs? }
 //   turns     the last one is graded; earlier ones carry a fixed answer, so a chat costs one call
@@ -15,7 +16,7 @@
 //   strength  official = policy form, law or OIC statement; medium = articles that agree but no official document; none = nothing to cite
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { D, CK, play } from './chat_replay.mjs';
+import { D, CK, PR, play } from './chat_replay.mjs';
 
 export const cases = JSON.parse(fs.readFileSync(new URL('eval/answers.json', import.meta.url), 'utf8'));
 const CITE = /\[\[\s*([a-z0-9_]+)\s*\]\]/gi;
@@ -30,6 +31,7 @@ export function evidence(c) {
 }
 // -> { fails: [{ kind, what }], flags } ; no fails = the answer passes, only 'unclear' = a person has to read it
 export function grade(c, text, x = evidence(c)) {
+  text = PR.tidy(text);   // as the page does before it shows or checks an answer
   const fails = [], t = plain(text), nums = new Set(CK.numbers(text).map(n => n.key)), ids = cited(text);
   const has = p => (p.num || []).some(k => nums.has(k)) || (p.any || []).some(r => new RegExp(r).test(t));
   c.must.forEach(p => { if (!has(p)) fails.push({ kind: 'must', what: p.what }); });
@@ -143,6 +145,13 @@ if (isMain && (args.includes('--run') || args.includes('--grade'))) {
 
   const rows = cases.map(c => { const x = evidence(c); return { c, x, g: grade(c, c.gold, x) }; });
   rows.forEach(({ c, g }) => g.fails.forEach(f => err(c.id, `เฉลยไม่ผ่านเกณฑ์ของตัวเอง [${f.kind}] ${f.what}`)));
+
+  // the evidence holds each clause text once, and a clause shown by name only has its text elsewhere in it (context.js sendOnce)
+  rows.forEach(({ c, x }) => { if (!x.b) return;
+    const full = [], named = [];
+    JSON.stringify(x.b.ctx, (k, v) => { if (v && v.clause_id && v.ref) (v.text ? full : named).push(v.clause_id); return v; });
+    if (new Set(full).size !== full.length) err(c.id, 'ส่งข้อความของข้อเดียวกันซ้ำ');
+    named.filter(k => !full.includes(k)).forEach(k => err(c.id, 'ส่งแต่ชื่อข้อ ไม่มีข้อความ ' + k)); });
 
   // one thing broken at a time: the grader has to notice
   const NUMBER = /(?<![\d,.])(\d{1,3}(?:,\d{3})+|\d+)(\s*(?:%|บาท|วัน|ปี))/;

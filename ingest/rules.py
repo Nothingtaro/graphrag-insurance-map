@@ -12,6 +12,8 @@ RULES say, for a detail, when it applies (`when`) and what it does (`effect`). p
             {"type": "deductible", "amount": int, "each": bool}  `each`: the amount is owed once per true branch
                                                                  of a top-level "any" (the wording adds them up)
             {"type": "limit", "amount": int?}
+            {"type": "extend"}                                   an endorsement bought on top: a cell the plan does
+                                                                 not cover becomes covered with conditions
 
 RULES keys are detail templates (`dtp` -> dtp_t1, dtp_t2, ...; same template = same condition in another plan's
 wording) or full detail ids, which override the template. `of` names templates too and resolves to the detail
@@ -34,7 +36,7 @@ from __future__ import annotations
 import re
 
 SUFFIX = re.compile(r"_(t1|t2|t3|t5|t4|ev1|ev2|ev3|cmi)$")
-EFFECTS = ("exclude", "restore", "deductible", "recourse", "limit")
+EFFECTS = ("exclude", "restore", "deductible", "recourse", "limit", "extend")
 
 # ---------------------------------------------------------------- facts
 # Factor facts take their name from the factor. `ask` is the question put back to the user (C2).
@@ -74,6 +76,8 @@ FACTS: dict = {
     "ds_young_temp": {"ask": "คนขับอายุต่ำกว่า 20 ปี มีใบขับขี่ชั่วคราว หรืออยู่ระหว่างถูกพักใช้ใบขับขี่ใช่ไหมคะ"},
     "ds_gross_negligence": {"ask": "คนขับประมาทร้ายแรง เช่น หลับใน เล่นโทรศัพท์ หรือฝ่าไฟแดง ใช่ไหมคะ"},
     "ds_bad_faith": {"ask": "มีการให้ข้อมูลเท็จหรือเรียกร้องค่าสินไหมโดยไม่สุจริตใช่ไหมคะ"},
+    # what the policy has beyond the plan's own wording
+    "pol_flood_end": {"ask": "กรมธรรม์มีเอกสารแนบท้ายคุ้มครองภัยน้ำท่วมที่ซื้อเพิ่มไว้ใช่ไหมคะ"},
     # fault: open (asked back), and the answers settle each other
     "fault_ours": {"ask": "ฝ่ายเรา (คนขับรถคันที่เอาประกัน) เป็นฝ่ายผิดใช่ไหมคะ", "open": True,
                    "implies": {"fault_theirs": False, "fault_none": False, "fault_fled": False, "fault_not_driver": False},
@@ -154,6 +158,10 @@ RULES: dict = {
     # 6.1 theft or embezzlement by "บุคคลที่เป็นหุ้นส่วนทางธุรกิจ...หรือผู้ค้ำประกันตามสัญญาเช่าซื้อ" (also spouses and borrowers,
     # which no fact captures: role_family includes parents and children, role_permitted does not say who took the car)
     "rent": {"when": "role_partner", "effect": EXCLUDE, "partial": True},
+
+    # ---- endorsement: "extend" turns a cell the plan does not cover into one it covers with conditions
+    # end_flood_1: "ความเสียหายอันมีสาเหตุมาจากน้ำท่วมไม่เกินจำนวนเงินที่ระบุไว้ในหน้าตารางเอกสารแนบท้ายนี้"
+    "floodend": {"when": "pol_flood_end", "effect": {"type": "extend"}},
 
     # ---- Section 4 (T1, EV1) and ร.ย.ภ.10 (T5): damage to the insured car
     "d6000": {"when": UNNAMED, "effect": {"type": "deductible", "amount": 6000}},       # ข้อ 4 (ค)
@@ -249,7 +257,7 @@ def _check_effect(e, where: str, when, errors: list) -> None:
         return
     t = e["type"]
     allowed = {"exclude": {"type"}, "restore": {"type", "of"}, "recourse": {"type", "of", "amount"},
-               "deductible": {"type", "amount", "each"}, "limit": {"type", "amount"}}[t]
+               "deductible": {"type", "amount", "each"}, "limit": {"type", "amount"}, "extend": {"type"}}[t]
     extra = set(e) - allowed
     if extra:
         errors.append(f"{where}: effect {t} ไม่รับ {', '.join(sorted(extra))}")

@@ -1068,7 +1068,7 @@
   // when an answer cites several policies, the same ref (e.g. หมวดที่ 1 ข้อ 7.1) exists in each, so prefix the plan
   const DOC_SHORT = { T1: 'ประเภท 1', T2: 'ประเภท 2', T3: 'ประเภท 3', T5: '2+/3+', T4: 'ประเภท 4', T4C: 'ประเภท 4 รวม พ.ร.บ.', END: 'เอกสารแนบท้าย 46/2567', EV1: 'EV ประเภท 1', EV2: 'EV ประเภท 2', EV3: 'EV ประเภท 3', CMI: 'พ.ร.บ.' };
   // documents added later (laws, registrar orders) bring their own label in sources.json "short"
-  const chipLabel = id => { const c = D.clauses[id]; return (chipDoc ? (DOC_SHORT[c.doc] || D.docs[c.doc].short || c.doc) + ' · ' : '') + refOf(id).replace(/หมวดที่ /g, 'หมวด '); };
+  const chipLabel = id => { const c = D.clauses[id]; return (chipDoc && !c.ref.startsWith('เอกสารแนบท้าย') ? (DOC_SHORT[c.doc] || D.docs[c.doc].short || c.doc) + ' · ' : '') + refOf(id).replace(/หมวดที่ /g, 'หมวด '); };
   const BAD_CITE = `<span class="cchip bad" data-tip="อ้างถึงข้อที่ไม่อยู่ในข้อมูลที่ระบบค้นมา จึงเปิดต้นฉบับให้ไม่ได้">${icon('alert', 13)}ยืนยันแหล่งที่มาไม่ได้</span>`;
   function inline(s) {
     // (a citation still being streamed, "[[ev1_s4", is held back until it is complete)
@@ -2269,12 +2269,13 @@
       const opts = { signal: ac.signal, cache: false, modelTier: 'default', model: curModel || undefined, onText: ({ text: t }) => {
         // the trace folds away as soon as the answer starts, like a finished thought
         if (!started && t && !/^Thinking/i.test(t)) { started = true; finishTrace(m); announce('กำลังตอบ'); }
-        latest = t; if (!paintT) paintT = setTimeout(paint, 80);
+        latest = PR.tidy(t); if (!paintT) paintT = setTimeout(paint, 80);
       } };
       if (agentic) opts.tools = TOOLS;
       const res = await sample(msgs, opts);
       stopPaint();
       if (gen !== chatGen) return;
+      res.text = PR.tidy(res.text);
       renderAnswer(ans, res.text);
       const says = role => history.filter(h => h.role === role).map(h => h.content);
       const q = carry ? { plans: carry.R.plans, covs: carry.R.covs, facts: carry.facts } : { plans: sit.plans, covs: sit.covs, facts: sit.facts };
