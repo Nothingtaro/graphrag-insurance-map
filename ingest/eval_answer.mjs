@@ -49,6 +49,8 @@ export function grade(c, text, x = evidence(c)) {
   // the page's own checker, on the same answer
   const flags = CK.check({ text, ctx: x.b ? x.b.ctx : null, plans: x.plans, covs: x.covs, facts: x.facts, ok: new Set([...x.prior, ...(x.b ? x.b.allowed : [])]),
     asked: c.turns.map(y => y.q), prior: c.turns.slice(0, -1).map(y => y.a) }).flags;
+  // a sentence can hold every word asked for and still say the opposite, or leave a number without its unit
+  flags.filter(f => ['reversed', 'no_unit'].includes(f.kind)).forEach(f => fails.push({ kind: f.kind, what: `${f.about}: ${f.note}` }));
   return { fails, flags };
 }
 
@@ -161,6 +163,8 @@ if (isMain && (args.includes('--run') || args.includes('--grade'))) {
     'เปลี่ยนตัวเลข': ({ c }) => { const keys = c.must.flatMap(p => p.num || []); if (!keys.length) return null;
       return c.gold.replace(new RegExp(NUMBER, 'g'), (m, n, u) => keys.includes(+n.replace(/,/g, '') + u.trim()) ? (+n.replace(/,/g, '') * 3).toLocaleString('en-US') + u : m); },
     'ลบข้ออ้างอิง': ({ c }) => c.cite.length ? c.gold.replace(CITE, '') : null,
+    'กลับด้านความประมาท': ({ c }) => { const a = c.gold.replace(/ไม่(?:ใช่|ได้เกิดจาก)ความประมาท/g, A).replace(/ถ้าเราเป็นฝ่ายผิด/g, 'ถ้าเราไม่ได้เป็นฝ่ายผิด').split(A).join('เกิดจากความประมาท');
+      return a !== c.gold && /ถ้า/.test(c.gold) && c.group === 'depends' ? a : null; },
     'ตอบสั้นว่าไม่ทราบ': () => 'ขออภัยค่ะ ข้อมูลไม่พอที่จะตอบคำถามนี้'
   };
   const rate = Object.entries(BREAK).map(([name, make]) => {

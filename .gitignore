@@ -19,3 +19,6 @@ ingest/fetch_sources.py
 ingest/out/
 ingest/eval/candidates.json
 feedback/
+
+# embedding model for semantic search (downloaded, 570 MB)
+models/

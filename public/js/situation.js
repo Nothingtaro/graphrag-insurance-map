@@ -159,6 +159,6 @@ function makeSituation(D, rules) {
   const covName = id => find(D.coverages, id).name.replace(/^รถเราเสียหาย:\s*/, '');
   // names in the data list several wordings ("เมาสุรา (เกินเกณฑ์)", "ใบขับขี่ชั่วคราว / ถูกพักใช้"); the first one is enough
   const short = s => s.split(/ \/ | \(/)[0].trim();
-  const factLabel = (id, val) => (val ? '' : 'ไม่ใช่: ') + short(FACT[id].name);
+  const factLabel = (id, val) => val ? short(FACT[id].name) : FACT[id].no || 'ไม่ใช่: ' + short(FACT[id].name);
   return { empty, merge, asksAboutCase, covName, short };
 }

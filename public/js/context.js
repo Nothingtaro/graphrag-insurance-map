@@ -369,10 +369,9 @@ function makeContext(D, deps) {
         .filter(([p, c, r]) => relevant(p, c, r));
       if (evals.length) {
         const given = Object.keys(facts).filter(id => (D.facts || []).some(f => f.id === id));
-        if (given.length) ctx.facts_stated = given.map(id => ({ fact: D.facts.find(f => f.id === id).name, value: facts[id] }));
-        ctx.rule_eval = evals.map(([p, c, r]) => { const lines = RL.explain(r);
-          return { plan: plan(p).name, coverage: cov(c).name, outcome: r.outcome, outcome_text: lines[0] || '', reasoning: lines.slice(1),
-            missing_facts: r.missing.filter(m => !unsure.includes(m.id)).slice(0, 2).map(m => m.ask) }; });
+        if (given.length) ctx.facts_stated = given.filter(id => typeof facts[id] === 'boolean').map(id => RL.stated(id, facts[id]));
+        ctx.rule_eval = evals.map(([p, c, r]) => { const lines = RL.explain(r), by = RL.cases(r);
+          return { plan: plan(p).name, coverage: cov(c).name, outcome: r.outcome, outcome_text: lines[0] || '', reasoning: lines.slice(1), ...(by.length ? { by_case: by } : {}) }; });
         evals.forEach(([p, c, r]) => h.outcome(p, c, r));
         h.allow(evals.flatMap(([, , r]) => named(r).flatMap(id => (D.details[id] || { clauses: [] }).clauses)));
       }

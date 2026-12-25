@@ -3,6 +3,8 @@
 //   factsFrom(R, text)               facts a question states: {factId: true|false}; R = route(text) result or the router
 //   evaluate({ plan, cov, facts })   outcome of one plan x coverage cell, with what decided it and what to ask back
 //   explain(result)                  short Thai lines for the LLM context
+//   cases(result)                    what follows from each answer to what is still unknown: "ถ้า ... และ ...: ผล"
+//   stated(id, value)                a fact in words, on the side it was stated
 // eslint-disable-next-line no-unused-vars
 function makeRules(D) {
   const FACTS = D.facts || [];
@@ -165,6 +167,37 @@ function makeRules(D) {
   }
 
   // ---------- Thai lines for the LLM context ----------
+  // each side of a fact said outright (yes / no in ingest/rules.py). A result given as a condition on a negative alone
+  // ("จะไม่นำมาใช้ ถ้าไม่ใช่ความประมาท") was once turned round by Claude
+  const stated = (id, x) => { const f = FACT[id] || { name: id }; return (x ? f.yes : f.no) || f.name + (x ? '' : ' (ไม่ใช่)'); };
+  function say(w, neg) {
+    if (typeof w === 'string') return stated(w, !neg);
+    if (w.not) return say(w.not, !neg);
+    return (w.all || w.any).map(x => say(x, neg)).join(!!w.all !== !!neg ? ' และ' : ' หรือ');
+  }
+  // splits on what evaluate() would ask back until the result is settled, in the order that needs the fewest cases (fault
+  // first when it makes no difference). A question about cover is settled by the outcome; one about money by the amounts
+  function branches(plan, cov, facts, depth, open) {
+    const r = evaluate({ plan, cov, facts });
+    if (!depth || (open && r.outcome !== 'depends')) return [{ when: [], r }];
+    const ask = r.missing.filter(m => FACT[m.id].yes).sort((x, y) => y.id.startsWith('fault_') - x.id.startsWith('fault_'));
+    const trees = ask.map(m => [true, false].flatMap(x => branches(plan, cov, { ...facts, [m.id]: x }, depth - 1, open)
+      .map(b => ({ when: [stated(m.id, x), ...b.when], r: b.r }))));
+    return trees.reduce((best, t) => !best || t.length < best.length ? t : best, null) || [{ when: [], r }];
+  }
+  function verdict(r) {
+    const ids = type => r.applied.filter(id => rule(id).effect.type === type);
+    if (r.outcome === 'not_covered' || r.outcome === 'excluded') return 'ไม่คุ้มครอง บริษัทไม่จ่าย' + (ids('exclude').length ? ' (เข้าข้อยกเว้น ' + ids('exclude').map(nameOf).join(', ') + ')' : '');
+    if (r.outcome === 'depends') return 'ยังขึ้นกับเรื่องอื่น';
+    const own = s => r.deductibles.filter(d => (d.status === 'unknown') === s).reduce((n, d) => n + d.amount, 0);
+    return 'คุ้มครอง' + (r.recourse.some(x => x.status === 'applies') ? ' บริษัทจ่ายก่อนแล้วเรียกเงินคืนจากผู้เอาประกัน' : '')
+      + (own(false) ? ' ผู้เอาประกันจ่ายส่วนแรกเอง ' + baht(own(false)) : '') + (own(true) ? ' อาจต้องจ่ายส่วนแรกเอง ' + baht(own(true)) : '');
+  }
+  function cases(res) {
+    if (!res.missing.length) return [];
+    const out = branches(res.plan, res.cov, res.given, 3, res.outcome === 'depends').filter(b => b.when.length);
+    return out.map(b => 'ถ้า' + b.when.join(' และ') + ': ' + verdict(b.r));
+  }
   const OUT = {
     not_covered: 'ไม่คุ้มครอง (ช่องนี้ไม่มีความคุ้มครอง)', excluded: 'ไม่คุ้มครองในกรณีนี้ (เข้าข้อยกเว้น)', covered: 'คุ้มครอง',
     covered_with_conditions: 'คุ้มครอง โดยมีเงื่อนไข', depends: 'ยังสรุปไม่ได้ ขึ้นกับข้อเท็จจริงที่ยังไม่รู้'
@@ -186,16 +219,15 @@ function makeRules(D) {
     const pay = ' (บริษัทจ่ายผู้เสียหายก่อน แล้วเรียกเงินคืนจากผู้เอาประกันภัย)';
     res.lifted.forEach(l => lines.push(l.status === 'yes'
       ? '"' + nameOf(l.id) + '" ไม่นำมาใช้ ตามข้อ: ' + nameOf(l.by) + (l.recourse ? pay : '') + ' ' + cite(l.by)
-      : '"' + nameOf(l.id) + '" จะไม่นำมาใช้ ถ้าเข้าข้อ: ' + nameOf(l.by) + (l.recourse ? pay : '') + ' ' + cite(l.by)));
+      : 'ถ้า' + say(rule(l.by).when) + ': ไม่นำ' + (rule(l.id).effect.type === 'exclude' ? 'ข้อยกเว้น' : '') + ' "' + nameOf(l.id) + '" มาใช้' + (l.recourse ? pay : '') + ' ' + cite(l.by)));
     res.deductibles.forEach(d => lines.push((d.status === 'unknown' ? 'อาจต้องจ่ายส่วนแรกเอง ' : 'ผู้เอาประกันจ่ายส่วนแรกเอง ') + baht(d.amount) +
       (d.times > 1 ? ' (' + d.times + ' ข้อ ข้อละ ' + baht(d.amount / d.times) + ')' : '') + ' [' + nameOf(d.id) + '] ' + cite(d.id)));
     res.cleared.forEach(d => lines.push('ไม่ต้องจ่ายส่วนแรก ' + baht(d.amount) + ' ตามข้อเท็จจริงที่ให้มา [' + nameOf(d.id) + '] ' + cite(d.id)));
     res.limits.forEach(d => lines.push((d.status === 'unknown' ? 'อาจจำกัดการจ่าย' : 'จำกัดการจ่าย') + (d.amount ? ' ' + baht(d.amount) : '') + ': ' + nameOf(d.id) + ' ' + cite(d.id)));
-    const known = Object.entries(res.given || {}).map(([k, x]) => (FACT[k] ? FACT[k].name : k) + (x ? '' : ' (ไม่ใช่)'));
+    const known = Object.entries(res.given || {}).map(([k, x]) => stated(k, x));
     if (known.length) lines.push('ข้อเท็จจริงที่ใช้: ' + known.join(', '));
-    res.missing.forEach(m => lines.push('ต้องถามเพิ่ม: ' + m.ask));
     return lines;
   }
 
-  return { factsFrom, evaluate, explain, resolve };
+  return { factsFrom, evaluate, explain, cases, stated, resolve };
 }

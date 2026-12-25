@@ -35,6 +35,7 @@ const rows = S.map(s => {
   if (e.cleared !== undefined && cleared !== e.cleared) fails.push(`ส่วนแรกที่ไม่ต้องจ่าย ${cleared} ต้องการ ${e.cleared}`);
   const miss = r.missing.map(m => m.id);
   (e.missing_includes || []).forEach(f => { if (!miss.includes(f)) fails.push(`ไม่ถามกลับ ${f} (ถาม [${miss}])`); });
+  if (e.cases && JSON.stringify(RL.cases(r)) !== JSON.stringify(e.cases)) fails.push(`ผลแยกกรณีไม่ตรง: ${RL.cases(r).join(' | ')}`);
   (e.applied_includes || []).forEach(d => { if (!r.applied.includes(d)) fails.push(`${d} ไม่ทำงาน (applied [${r.applied}])`); });
   let derived = null;
   if (s.q) {

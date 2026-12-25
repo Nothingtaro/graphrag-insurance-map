@@ -49,8 +49,10 @@ function makeChecker(D, rules) {
     return /ละ\s*$/.test(n.before) && vs.some((v, i) => i && v - vs[i - 1] === n.v); };
 
   // "6,000 + 2,000 = 8,000 บาท" and "วันละ 200 บาท 20 วัน = 4,000 บาท": worked out from numbers written next to it
-  const isMade = (n, near) => { const same = near.filter(x => x.u === n.u && x.key !== n.key).map(x => x.v), days = near.filter(x => x.u === 'วัน').map(x => x.v);
-    return n.u === 'บาท' && (same.some((a, i) => same.some((b, j) => i < j && a + b === n.v)) || same.some(a => days.some(d => a * d === n.v))); };
+  // (the daily rate may stand in an earlier paragraph, but only a rate: "วันละ 200 บาท")
+  const isMade = (n, near, all) => { const same = near.filter(x => x.u === n.u && x.key !== n.key).map(x => x.v), days = near.filter(x => x.u === 'วัน').map(x => x.v);
+    const daily = all.filter(x => x.u === 'บาท' && x.key !== n.key && /วันละ\s*$/.test(x.before)).map(x => x.v);
+    return n.u === 'บาท' && (same.some((a, i) => same.some((b, j) => i < j && a + b === n.v)) || [...same, ...daily].some(a => days.some(d => a * d === n.v))); };
 
   const clauseText = k => { const c = D.clauses[k]; return c ? [c.text, c.meaning, ...(DETAILS_OF[k] || []).map(d => d.name + ' ' + (d.desc || ''))].filter(Boolean).join('\n') : ''; };
   // "ข้อ 2. การชดใช้ความเสียหายต่อรถยนต์" is a heading: its text sits in the clauses under it
@@ -58,9 +60,9 @@ function makeChecker(D, rules) {
 
   // ---------- covered or not, as the answer says it ----------
   const NEG = /ไม่(?:ให้ความ|ได้รับความ|ได้รับการ|อยู่ในความ|มีความ|ได้)?(?:คุ้มครอง|ชดใช้)|ไม่จ่าย|เคลม(?:(?!ได้|เพราะ|ถ้า|หาก|แต่|ที่ไม่)[^\n]){0,60}ไม่ได้(?=ค่ะ|คะ|นะ|เลย|\s|$)|ไม่สามารถเคลม/g;
-  const POS = /(?<!ความ|เงื่อนไข|ข้อตกลง)คุ้มครอง|(?:ได้รับ|อยู่ใน)ความคุ้มครอง|(?:บริษัท|ประกัน)[^\s]{0,14}(?:จ่าย|ชดใช้)|เคลม[^\s]{0,12}ได้/;
+  const POS = /(?<!ความ|เงื่อนไข|ข้อตกลง)คุ้มครอง|(?:ได้รับ|อยู่ใน)ความคุ้มครอง|(?:บริษัท|ประกัน(?:ภัย)?(?:\s*(?:ประเภท|ชั้น)?\s*[1-5]\+?\s)?)[^\s]{0,14}(?:จ่าย|ชดใช้)|เคลม[^\s]{0,12}ได้/;
   // "ถ้าเป็นประเภท 3" names the plan; it is not a condition on what happened
-  const PLAN_IF = /(?:ถ้า|หาก)(?:เป็น|ทำ|มี)?\s*(?:แผน|ประกัน)?\s*(?:EV\s*)?(?:ประเภท|ชั้น)/g;
+  const PLAN_IF = /(?:ถ้า|หาก)(?:กรมธรรม์)?(?:เป็น|ทำ|มี)?\s*(?:แผน|ประกัน)?\s*(?:EV\s*)?(?:ประเภท|ชั้น)/g;
   const COND = /ถ้า|หาก|เว้นแต่|ขึ้นกับ|ขึ้นอยู่กับ|ต่อเมื่อ|กรณีที่|เฉพาะ|ต้องดูว่า/;
   const OWN = /รถ(?:ยนต์)?(?:ของ)?(?:คุณ|เรา|ผู้เอาประกัน|ตัวเอง)|ตัวรถ|ค่าซ่อมรถ|รถหาย/, THIRD = /คู่กรณี|บุคคลภายนอก|ผู้เสียหาย|คนอื่น|อีกฝ่าย/;
   const SIDE = { bi: 'third', pd: 'third', col: 'own', nocp: 'own', flood: 'own', theft: 'own', fire: 'own' };
@@ -82,6 +84,28 @@ function makeChecker(D, rules) {
     });
     return out;
   }
+  // "ถ้าคนขับประมาท ... ไม่จ่าย" / "ถ้าไม่ได้เกิดจากความประมาท ... คุ้มครอง": which way each side of the driver's fault is said to go.
+  // "เกิดจากความประมาทหรือไม่ ถ้าเข้าข้อใดข้อหนึ่ง ..." points back at the side named just before
+  const FAULT = /ประมาท|(?:เป็น)?ฝ่าย(?:ที่)?(?:ผิด|ประมาท)/, NO_FAULT = /(?:ไม่|มิ)(?:ได้|ใช่)?[^\s]{0,14}(?:ประมาท|ฝ่ายผิด)/;
+  const OTHER_IF = /ระบุชื่อ|บริษัทเดียวกัน|ลากจูงโดยสภาพ|ห้ามล้อ|ดำเนินคดี|คู่กรณี(?:เป็น)?(?:ฝ่าย)?(?:ผิด|ประมาท)/;
+  function faultSides(text) {
+    const out = []; let asked = null;
+    text.replace(CITE, ' ').split('\n').forEach(line => line.replace(/[*#|]/g, ' ').split(/(?:ค่ะ|คะ)(?=\s|$)|\s?(?=แต่ถ้า|แต่หาก|ถ้า|หาก(?!จะ))/).forEach(s => {
+      const back = /^(?:แต่)?(?:ถ้า|หาก)(?:เข้า|ใช่|เป็นเช่นนั้น|เป็นไปตาม)/.test(s) && asked;
+      if (/^(?:แต่)?(?:ถ้า|หาก)/.test(s) && (FAULT.test(s) || back) && !OTHER_IF.test(s)) {
+        const t = s.replace(/ชน(?:กับ)?รถ(?:ของ)?(?:คู่กรณี|คนอื่น|คันอื่น)/g, ' ');
+        // an exclusion that does not apply = paid; one that applies = not paid
+        const off = /ข้อยกเว้น[^\n]*?(?:ไม่(?:ถูก)?(?:นำ)?[^\s]{0,6}(?:มา)?ใช้|ไม่มีผล)|ไม่(?:ถูก)?นำ[^\n]{0,30}ข้อยกเว้น/.test(t), neg = NEG.test(t); NEG.lastIndex = 0;
+        const pos = off || POS.test(t.replace(NEG, ' ').replace(FAULT, ' '));
+        if (pos !== neg) out.push({ fault: back && !FAULT.test(s) ? asked.fault : !NO_FAULT.test(s), pos });
+      }
+      const q = s.match(/[^\s]*(?:ประมาท|ฝ่ายผิด)[^\n]{0,40}หรือไม่/);
+      if (q) asked = { fault: !NO_FAULT.test(q[0]) };
+    }));
+    return out;
+  }
+  // "ภายใน 12 นับแต่วันเกิดเหตุ": 12 of what
+  const NO_UNIT = /(?:ภายใน|ไม่เกิน|ไม่ต่ำกว่า|อย่างน้อย|สูงสุด|ตั้งแต่)\s*(\d[\d,.]*)\s*(?=นับ|หลัง|จาก|ค่ะ|คะ|$)/gm;
   const EXPECT = { covered: 'pos', covered_with_conditions: 'pos', excluded: 'neg', not_covered: 'neg', depends: 'dep' };
   const cellsOf = (plans, covs, facts) => (plans && plans.length ? plans : D.plans.map(p => p.id))
     .flatMap(p => (covs || []).map(c => ({ p, c, r: rules.evaluate({ plan: p, cov: c, facts: facts || {} }) })));
@@ -128,11 +152,13 @@ function makeChecker(D, rules) {
     const citedNums = numbers(real.map(clauseText).join('\n')), inCited = new Set(citedNums.map(n => n.key));
     const given = keys([ctx ? JSON.stringify(ctx).replace(/\\n/g, '\n') : '', ...real.map(clauseText)].join('\n'));
     let total = 0;
+    const others = numbers(String(text || '').replace(CITE, ' '));
+    for (const m of plain(String(text || '').replace(CITE, ' ')).matchAll(NO_UNIT)) add('no_unit', 'high', m[1], 'ตัวเลขไม่มีหน่วยต่อท้าย');
     blocks.forEach((b, i) => {
       const ns = numbers(b.t.replace(CITE, ' ')).filter(n => !mine.has(n.key));
       ns.forEach(n => {
         total++;
-        if (inCited.has(n.key) || isStep(n, citedNums) || isMade(n, ns.filter(x => inCited.has(x.key)))) return;
+        if (inCited.has(n.key) || isStep(n, citedNums) || isMade(n, ns.filter(x => inCited.has(x.key)), others.filter(x => inCited.has(x.key)))) return;
         const say = n.v.toLocaleString('en-US') + ' ' + n.u.replace('มก%', 'มิลลิกรัมเปอร์เซ็นต์');
         if (given.has(n.key) || before.has(n.key)) add('number_source', 'low', say, 'ตัวเลขมีในข้อมูล แต่ไม่อยู่ในข้อที่อ้าง');
         else add('number', 'high', say, 'ไม่พบตัวเลขนี้ในข้อมูลที่ส่งให้');
@@ -171,6 +197,17 @@ function makeChecker(D, rules) {
       }));
     });
 
+    // 3b. the driver's fault turned round: what the answer says of each side, against the rules with that side filled in
+    const sides = faultSides(String(text || '')), ownCells = cells.filter(x => SIDE[x.c] === 'own');
+    if (sides.length && ownCells.length) [true, false].forEach(fault => {
+      const f = { ...(facts || {}), fault_not_driver: !fault, ...(fault ? { fault_theirs: false } : { fault_ours: false }) };
+      const want = uniq(cellsOf(plans, ownCells.map(x => x.c), f).filter(x => SIDE[x.c] === 'own').map(x => EXPECT[x.r.outcome]));
+      const other = uniq(cellsOf(plans, ownCells.map(x => x.c), { ...f, fault_not_driver: fault, ...(fault ? { fault_ours: false } : { fault_theirs: false }) }).map(x => EXPECT[x.r.outcome]));
+      if (want.length !== 1 || other.length !== 1 || want[0] === other[0]) return;   // the driver's fault does not decide this case
+      if (sides.some(s => s.fault === fault && s.pos !== (want[0] === 'pos'))) add('reversed', 'high', fault ? 'ถ้าคนขับรถเราประมาท' : 'ถ้าคนขับรถเราไม่ได้ประมาท',
+        want[0] === 'pos' ? 'ตอบว่าไม่จ่าย แต่ผลของกฎคือจ่าย' : 'ตอบว่าจ่าย แต่ผลของกฎคือไม่จ่าย หรือยังขึ้นกับเรื่องอื่น');
+    });
+
     // 4. deductible: the amounts the rules allow for this case, alone or added up
     const evals = cells.filter(x => SIDE[x.c]);
     if (evals.length && Object.keys(facts || {}).length) {
@@ -190,7 +227,7 @@ function makeChecker(D, rules) {
     // no words of the question or the answer in here, so the result can be logged without copying the chat
     return { flags, cited: cited.length, numbers: total };
   }
-  return { check, numbers, statements };
+  return { check, numbers, statements, faultSides };
 }
 makeChecker.KINDS = { cite_unknown: 'อ้างข้อที่ไม่ได้ส่งให้', cite_empty: 'อ้างข้อที่มีแต่หัวเรื่อง', edition: 'อ้างกรมธรรม์ผิดฉบับ', no_cite: 'ไม่มีข้ออ้างอิง',
-  number: 'ตัวเลขไม่มีในข้อมูล', number_source: 'ตัวเลขไม่อยู่ในข้อที่อ้าง', outcome: 'ผลความคุ้มครองขัดกับกฎ', deductible: 'ส่วนแรกไม่ตรงกับกฎ' };
+  number: 'ตัวเลขไม่มีในข้อมูล', number_source: 'ตัวเลขไม่อยู่ในข้อที่อ้าง', no_unit: 'ตัวเลขไม่มีหน่วย', reversed: 'กลับด้านเงื่อนไขเรื่องความประมาท', outcome: 'ผลความคุ้มครองขัดกับกฎ', deductible: 'ส่วนแรกไม่ตรงกับกฎ' };

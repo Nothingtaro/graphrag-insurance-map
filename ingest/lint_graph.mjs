@@ -62,6 +62,7 @@ const CHECKS = {
   rule_exclude_kind: ['warn', 'effect exclude บน detail ที่เป็นสิทธิประโยชน์หรือส่วนแรก'],
   rule_amount: ['warn', 'จำนวนเงินใน effect ไม่อยู่ในข้อที่ detail อ้าง'],
   rule_tpl_partial: ['info', 'template เดียวกันมี rule ในบางแผนเท่านั้น'],
+  text_internal: ['error', 'ข้อความที่ผู้ใช้และ Claude เห็นมีรหัสภายในหรือโน้ตของคนทำข้อมูล'],
   fact_unused: ['info', 'fact ที่ไม่มี rule ไหนใช้'],
   fact_no_factor: ['info', 'factor ที่ไม่มีใน facts (ถามกลับไม่ได้)']
 };
@@ -507,6 +508,13 @@ if (FACTS && (FACTS.length || ruled.length)) {
   FACTS.filter(f => !usedFacts.has(f.id)).forEach(f => add('fact_unused', `fact ${f.id} ไม่มี rule ไหนใช้`, [f.id]));
   (D.factors || []).filter(f => !factIds.has(f.id)).forEach(f => add('fact_no_factor', `factor ${f.id} ไม่อยู่ใน facts`, [f.id]));
 }
+
+// ---------- 10. notes of whoever wrote the data, left in a text the page shows and Claude reads ----------
+(function walk(v, path) {
+  if (typeof v === 'string') {
+    if (/[ก-๙]/.test(v) && /\b[a-z][a-z0-9]*_[a-z0-9_]*|\bgraph\b|\{p\}/i.test(v)) add('text_internal', `${path}: ${v.slice(0, 120)}`, [path.split('.')[1] || path]);
+  } else if (v && typeof v === 'object') Object.entries(v).forEach(([k, x]) => walk(x, path ? path + '.' + k : k));
+})({ ...D, clauses: undefined }, '');
 
 // ---------- output ----------
 const SEVS = ['error', 'warn', 'info'];

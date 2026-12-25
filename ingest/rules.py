@@ -40,10 +40,13 @@ EFFECTS = ("exclude", "restore", "deductible", "recourse", "limit", "extend")
 
 # ---------------------------------------------------------------- facts
 # Factor facts take their name from the factor. `ask` is the question put back to the user (C2).
+# `yes` / `no` say each side outright, to follow "ถ้า": rules.js uses them to spell out the result of every open case.
+# Claude once turned "จะไม่นำมาใช้ ถ้าไม่ใช่ความประมาท" round, so no result is given as a condition on a negative alone.
 FACTS: dict = {
     # roles
     "role_permitted": {"ask": "คนขับขณะเกิดเหตุเป็นคนอื่นที่ได้รับความยินยอมจากผู้เอาประกันให้ใช้รถใช่ไหมคะ"},
     "role_named": {"ask": "คนขับขณะเกิดเหตุเป็นผู้ขับขี่ที่ระบุชื่อไว้ในกรมธรรม์ใช่ไหมคะ", "open": True,
+                   "yes": "คนขับเป็นคนที่ระบุชื่อไว้ในกรมธรรม์", "no": "คนขับไม่ใช่คนที่ระบุชื่อไว้ในกรมธรรม์",
                    "implies": {"named_policy": True, "role_unnamed": False}},
     "role_unnamed": {"ask": "คนขับขณะเกิดเหตุไม่ใช่ผู้ขับขี่ที่ระบุชื่อไว้ในกรมธรรม์ใช่ไหมคะ",
                      "implies": {"named_policy": True, "role_named": False}},
@@ -80,36 +83,48 @@ FACTS: dict = {
     "pol_flood_end": {"ask": "กรมธรรม์มีเอกสารแนบท้ายคุ้มครองภัยน้ำท่วมที่ซื้อเพิ่มไว้ใช่ไหมคะ"},
     # fault: open (asked back), and the answers settle each other
     "fault_ours": {"ask": "ฝ่ายเรา (คนขับรถคันที่เอาประกัน) เป็นฝ่ายผิดใช่ไหมคะ", "open": True,
+                   "yes": "คนขับรถเราเป็นฝ่ายผิด", "no": "คนขับรถเราไม่ได้เป็นฝ่ายผิด",
                    "implies": {"fault_theirs": False, "fault_none": False, "fault_fled": False, "fault_not_driver": False},
                    "events": ["evt_rear_end_ours"]},
     "fault_theirs": {"ask": "คู่กรณีเป็นฝ่ายผิด และรู้ตัวคู่กรณีที่ต้องรับผิดใช่ไหมคะ", "open": True,
+                     "yes": "คู่กรณีเป็นฝ่ายผิดและรู้ตัวคู่กรณี", "no": "ไม่ใช่กรณีที่คู่กรณีผิดและรู้ตัวคู่กรณี",
                      "implies": {"fault_ours": False, "fault_none": False, "fault_fled": False, "fault_not_driver": True}},
-    "fault_shared": {"ask": "ทั้งสองฝ่ายประมาทร่วมกันใช่ไหมคะ", "open": True, "implies": {"fault_none": False}},
+    "fault_shared": {"ask": "ทั้งสองฝ่ายประมาทร่วมกันใช่ไหมคะ", "open": True,
+                     "yes": "ทั้งสองฝ่ายประมาทร่วมกัน", "no": "ไม่ใช่กรณีประมาทร่วมกัน", "implies": {"fault_none": False}},
     "fault_none": {"ask": "เหตุครั้งนี้ไม่มีคู่กรณี เช่น ชนหรือเฉี่ยวเอง ใช่ไหมคะ", "open": True,
+                   "yes": "เหตุครั้งนี้ไม่มีคู่กรณี", "no": "เหตุครั้งนี้มีคู่กรณี",
                    "implies": {"fault_theirs": False, "fault_fled": False}, "events": ["evt_hit_object"]},
     "fault_fled": {"ask": "แจ้งให้บริษัททราบตัวคู่กรณีไม่ได้ เช่น ชนแล้วหนีและจำทะเบียนไม่ได้ ใช่ไหมคะ", "open": True,
+                   "yes": "แจ้งตัวคู่กรณีให้บริษัททราบไม่ได้", "no": "แจ้งตัวคู่กรณีให้บริษัททราบได้",
                    "implies": {"fault_theirs": False, "fault_none": False}, "events": ["evt_hit_run", "evt_parked_hit"]},
     "fault_not_driver": {"ask": "ความเสียหายนี้ไม่ได้เกิดจากความประมาทของคนขับรถคันที่เอาประกันใช่ไหมคะ", "open": True,
+                         "yes": "คนขับรถเราไม่ได้ประมาท", "no": "คนขับรถเราประมาท",
                          "implies": {"fault_ours": False}},
 
     # extra facts, each needed by the clause cited
     # Section 2 ข้อ 2 (ค), Section 4 ข้อ 4 (ค), Section 4 ข้อ 10.5 last paragraph
-    "named_policy": {"name": "กรมธรรม์ระบุชื่อผู้ขับขี่", "ask": "กรมธรรม์เป็นแบบระบุชื่อผู้ขับขี่หรือไม่คะ", "open": True},
+    "named_policy": {"name": "กรมธรรม์ระบุชื่อผู้ขับขี่", "ask": "กรมธรรม์เป็นแบบระบุชื่อผู้ขับขี่หรือไม่คะ", "open": True,
+                     "yes": "กรมธรรม์เป็นแบบระบุชื่อผู้ขับขี่", "no": "กรมธรรม์ไม่ได้เป็นแบบระบุชื่อผู้ขับขี่"},
     # 8.6.3 / 8.7 / 10.3.3 / 10.4 / T4 8.1.10 (3) and 8.1.11: "จนถูกดำเนินคดี...และผู้ขับขี่ได้ยอมรับหรือศาลได้มีคำพิพากษาถึงที่สุด"
     "convicted": {"name": "ถูกดำเนินคดีและยอมรับผิดหรือศาลพิพากษาถึงที่สุด",
-                  "ask": "คนขับถูกดำเนินคดีในความผิดนั้น และยอมรับผิดหรือศาลพิพากษาถึงที่สุดแล้วใช่ไหมคะ", "open": True},
+                  "ask": "คนขับถูกดำเนินคดีในความผิดนั้น และยอมรับผิดหรือศาลพิพากษาถึงที่สุดแล้วใช่ไหมคะ", "open": True,
+                  "yes": "คนขับถูกดำเนินคดี และยอมรับผิดหรือศาลพิพากษาถึงที่สุด", "no": "คดียังไม่ถึงขั้นที่คนขับยอมรับผิดหรือศาลพิพากษาถึงที่สุด"},
     # 8.4 / 10.1 / T4 8.1.8: "เว้นแต่รถที่ถูกลากจูง...ได้ประกันภัยไว้กับบริษัทด้วย หรือเป็นรถลากจูงโดยสภาพ หรือรถที่มีระบบห้ามล้อเชื่อมโยงถึงกัน"
     "tow_exempt": {"name": "รถที่ถูกลากประกันกับบริษัทเดียวกัน เป็นรถลากจูงโดยสภาพ หรือห้ามล้อเชื่อมกัน",
                    "ask": "รถที่ถูกลากจูงประกันภัยไว้กับบริษัทเดียวกัน เป็นรถลากจูงโดยสภาพ หรือมีระบบห้ามล้อเชื่อมโยงถึงกันใช่ไหมคะ",
+                   "yes": "รถที่ถูกลากประกันกับบริษัทเดียวกัน เป็นรถลากจูงโดยสภาพ หรือห้ามล้อเชื่อมกัน",
+                   "no": "รถที่ถูกลากไม่ได้ประกันกับบริษัทเดียวกัน ไม่ใช่รถลากจูงโดยสภาพ และห้ามล้อไม่เชื่อมกัน",
                    "open": True},
     # Section 4 ข้อ 4 (ก): "ความเสียหายอันมิได้เกิดจากการชนหรือคว่ำ"; flood damage is that by definition, and damage in the
     # two crash coverages is not, unless an event says otherwise (a stone, a falling tree), so it is not asked back
     "not_collision": {"name": "ความเสียหายไม่ได้เกิดจากการชนหรือคว่ำ", "ask": "ความเสียหายไม่ได้เกิดจากการชนหรือการคว่ำใช่ไหมคะ",
+                      "yes": "ความเสียหายไม่ได้เกิดจากการชนหรือคว่ำ", "no": "ความเสียหายเกิดจากการชนหรือคว่ำ",
                       "open": True, "by_cov": {"flood": True, "col": False, "nocp": False},
                       "events": ["evt_vandal", "evt_riot", "evt_glass_stone", "evt_tree_fall"]},
     # Section 4 ข้อ 4 (ก) for a crash with no other party (a pole, a wall): see d1000
     "origin_known": {"name": "แจ้งบริษัทได้ชัดว่าชนอะไร ที่ไหน เมื่อไร",
-                     "ask": "แจ้งบริษัทได้ชัดว่ารถชนอะไร ที่ไหน เมื่อไร ใช่ไหมคะ", "open": True},
+                     "ask": "แจ้งบริษัทได้ชัดว่ารถชนอะไร ที่ไหน เมื่อไร ใช่ไหมคะ", "open": True,
+                     "yes": "แจ้งบริษัทได้ชัดว่าชนอะไร ที่ไหน เมื่อไร", "no": "แจ้งบริษัทไม่ได้ชัดว่าชนอะไร ที่ไหน เมื่อไร"},
     # Section 2 ข้อ 1.1 last paragraph ("ไม่รวมถึงผู้ขับขี่ที่เป็นฝ่ายที่จะต้องรับผิด"), CMI ข้อ 3.1.7
     "injured_driver": {"name": "ผู้บาดเจ็บคือคนขับรถคันที่เอาประกัน", "ask": "ผู้บาดเจ็บคือคนขับรถคันที่เอาประกันเองใช่ไหมคะ",
                        "events": ["evt_driver_hurt"]},
@@ -304,13 +319,16 @@ def apply(data: dict, facts: dict | None = None, rules: dict | None = None) -> N
         if not isinstance(f, dict):
             errors.append(f"{where}: ต้องเป็น dict")
             continue
-        unknown = set(f) - {"name", "ask", "open", "implies", "by_cov", "events"}
+        unknown = set(f) - {"name", "ask", "yes", "no", "open", "implies", "by_cov", "events"}
         if unknown:
             errors.append(f"{where}: ไม่รู้จัก {', '.join(sorted(unknown))}")
         if fid not in factors and not (isinstance(f.get("name"), str) and f["name"].strip()):
             errors.append(f"{where}: ไม่ใช่ปัจจัยในกราฟ จึงต้องมี name")
         if not (isinstance(f.get("ask"), str) and f["ask"].strip()):
             errors.append(f"{where}: ต้องมี ask")
+        sides = [k for k in ("yes", "no") if isinstance(f.get(k), str) and f[k].strip()]
+        if len(sides) == 1 or (f.get("open") is True and not sides):
+            errors.append(f"{where}: ข้อเท็จจริงที่ถามกลับต้องมี yes และ no")
         if "open" in f and not isinstance(f["open"], bool):
             errors.append(f"{where}: open ต้องเป็น true/false")
         for k, v in (f.get("implies") or {}).items():
@@ -378,7 +396,7 @@ def apply(data: dict, facts: dict | None = None, rules: dict | None = None) -> N
         f = facts[fid]
         row = {"id": fid, "name": f.get("name") or factors[fid]["name"], "ask": f["ask"],
                "factor": fid in factors, "open": bool(f.get("open"))}
-        for k in ("implies", "by_cov", "events"):
+        for k in ("yes", "no", "implies", "by_cov", "events"):
             if f.get(k):
                 row[k] = f[k]
         rows.append(row)

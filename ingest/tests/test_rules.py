@@ -28,8 +28,8 @@ def graph():
 
 FACTS = {
     "drunk": {"ask": "เมาไหมคะ"},
-    "named": {"ask": "ระบุชื่อไหมคะ", "open": True, "implies": {"policy": True}},
-    "policy": {"name": "กรมธรรม์ระบุชื่อ", "ask": "แบบระบุชื่อไหมคะ", "open": True, "by_cov": {"flood": True}, "events": ["evt_a"]},
+    "named": {"ask": "ระบุชื่อไหมคะ", "open": True, "yes": "ระบุชื่อ", "no": "ไม่ระบุชื่อ", "implies": {"policy": True}},
+    "policy": {"name": "กรมธรรม์ระบุชื่อ", "ask": "แบบระบุชื่อไหมคะ", "open": True, "yes": "แบบระบุชื่อ", "no": "ไม่ใช่แบบระบุชื่อ", "by_cov": {"flood": True}, "events": ["evt_a"]},
 }
 RULES = {
     "ex": {"when": {"any": ["drunk", {"all": ["policy", {"not": "named"}]}]}, "effect": {"type": "exclude"}},
@@ -141,6 +141,16 @@ class Invalid(unittest.TestCase):
         e = errors(facts=f)
         for word in ("policy", "ghost", "moon", "evt_none"):
             self.assertIn(word, e)
+
+    def test_open_facts_say_both_sides(self):
+        for side in ("yes", "no"):
+            f = copy.deepcopy(FACTS)
+            f["named"].pop(side)
+            self.assertIn("named", errors(facts=f))
+        f = copy.deepcopy(FACTS)
+        f["policy"].pop("yes"), f["policy"].pop("no")
+        self.assertIn("policy", errors(facts=f))
+        self.assertEqual(run()["facts"][1]["no"], "ไม่ระบุชื่อ")
 
     def test_all_problems_in_one_error(self):
         r = dict(RULES, ex={"when": "sober", "effect": {"type": "ban"}}, nothing={"when": "drunk", "effect": {"type": "exclude"}})
