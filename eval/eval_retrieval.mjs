@@ -297,8 +297,8 @@ function paraphrase() {
 }
 
 // ---------- D1 on M1 ----------
-// citable = a gold clause id is in build().allowed · with text = a gold clause is in the context with its text (an id
-// alone lets the model cite it but not read it) · BM25 rank and the graph both feed build(), so this is the end-to-end
+// citable = a gold clause id is in build().allowed; with text = a gold clause is in the context with its text (an id
+// alone lets the model cite it but not read it). BM25 rank and the graph both feed build(), so this is the end-to-end
 // figure for what the model sees
 function context() {
   const CX = mkContext(D, { router: R, search: mkSearch(D), rules: mkRules ? mkRules(D) : null });

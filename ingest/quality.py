@@ -104,11 +104,11 @@ def main() -> None:
     md = ["# คุณภาพการดึงข้อความ (ระยะ 1)", "",
           "ความครอบคลุมพจนานุกรม = สัดส่วนตัวอักษรไทยที่อยู่ในคำที่รู้จัก (PyThaiNLP + ศัพท์ประกันภัย) "
           "ก่อนซ่อม = `get_text()` ของ PyMuPDF ตรง ๆ, หลังซ่อม = ผลของ `extract.py`", "",
-          "| เอกสาร | มีผล | หน้า | ตาราง | ความครอบคลุม ก่อน → หลัง | อักษรแปลกปลอม ก่อน → หลัง | กลุ่มสระ/วรรณยุกต์ผิด ก่อน → หลัง |",
+          "| เอกสาร | มีผล | หน้า | ตาราง | ความครอบคลุม ก่อน / หลัง | อักษรแปลกปลอม ก่อน / หลัง | กลุ่มสระ/วรรณยุกต์ผิด ก่อน / หลัง |",
           "|---|---|---:|---:|---|---|---|"]
     for r in report:
-        md.append(f"| {r['title']} | {r['effective']} | {r['pages']} | {r['tables']} | {r['coverage_before']}% → **{r['coverage_after']}%** "
-                  f"| {r['junk_before']:,} → {r['junk_after']} | {r['invalid_before']:,} → {r['invalid_after']} |")
+        md.append(f"| {r['title']} | {r['effective']} | {r['pages']} | {r['tables']} | {r['coverage_before']}% / **{r['coverage_after']}%** "
+                  f"| {r['junk_before']:,} / {r['junk_after']} | {r['invalid_before']:,} / {r['invalid_after']} |")
     md += ["", "## รายการให้คนตรวจ: คำที่ไม่รู้จักหลังซ่อม", "",
            "ส่วนใหญ่เป็นคำพิมพ์ผิดในต้นฉบับ ระบบไม่เดาแก้ให้ ให้เทียบกับ PDF แล้วตัดสินใจ", "",
            "| เอกสาร | หน้า | คำ | บริบท |", "|---|---:|---|---|"]
@@ -116,10 +116,10 @@ def main() -> None:
     for r in report:
         for p in r["per_page"]:
             for tok, ctx in p["suspects"]:
-                md.append(f"| {r['id']} | {p['page']} | `{tok}` | …{ctx}… |")
+                md.append(f"| {r['id']} | {p['page']} | `{tok}` | ...{ctx}... |")
                 n_sus += 1
     if not n_sus:
-        md.append("| – | – | ไม่มี | |")
+        md.append("| - | - | ไม่มี | |")
     md += ["", "## หน้าที่คะแนนต่ำสุดของแต่ละเอกสาร (ไว้สุ่มตรวจกับ PDF)", ""]
     for r in report:
         md.append(f"- **{r['id']}**: " + ", ".join(f"หน้า {p['page']} ({p['after']}%)" for p in r["worst_pages"]))

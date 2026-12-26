@@ -3,8 +3,8 @@
 // eval/eval_route.mjs runs the same code with no-op hooks, so the eval measures what the page really sends.
 // Load in Node with new Function(src + ';return makeContext')().
 //
-// hooks (all optional): step(label) · allow(clauseIds) · search(bm25Result) · grant(plan, cov, status) · compare(cov)
-//   · overview(plan) · terms(topic, plan|null) · outcome(plan, cov, ruleResult)
+// hooks (all optional): step(label), allow(clauseIds), search(bm25Result), grant(plan, cov, status), compare(cov),
+//   overview(plan), terms(topic, plan|null), outcome(plan, cov, ruleResult)
 // deps: { router: makeRouter(D), search: makeSearch(D), rules?: makeRules(D) }
 function makeContext(D, deps) {
   const { STATUS, KIND, KIND_VIA } = makeContext.LABELS;
@@ -39,7 +39,7 @@ function makeContext(D, deps) {
   // A1: a chunk that does not open with its own heading (part 2+ of a long clause, a sub-clause) says what it belongs to
   const headingOf = c => (c.head || []).filter(h => !c.text.startsWith(h)).join(' › ') || undefined;
   const clauseOut = k => { const c = D.clauses[k]; return { clause_id: k, document: D.docs[c.doc].title, ref: c.ref, heading: headingOf(c), page: c.page,
-    text: c.text.length > CLAUSE_CHAR_LIMIT ? c.text.slice(0, CLAUSE_CHAR_LIMIT) + '…' : c.text, meaning: c.plain }; };
+    text: c.text.length > CLAUSE_CHAR_LIMIT ? c.text.slice(0, CLAUSE_CHAR_LIMIT) + ' ...' : c.text, meaning: c.plain }; };
   const detailOut = id => { const d = D.details[id]; return { id, type: KIND[d.kind], name: d.name, description: d.desc, exception_to: d.exceptionOf || null, clause_ids: d.clauses }; };
   // B19 (ingest/knowledge/interp_review.py): a reading accepted or confirmed is answered directly; "keep" still says what it depends on
   const needsConfirm = n => n.interp && (n.interp_status === 'keep' || !n.interp_status) ? (n.interp_note || n.interp) : null;
@@ -51,11 +51,11 @@ function makeContext(D, deps) {
   // D1: kinds every question about a coverage needs; the others (exclusions, exceptions, benefits, notes) are sent only
   // when the question points at them, and are otherwise listed by name in other_details
   const ALWAYS = new Set(['cond', 'ded', 'why']);
-  // termScore: about one rare word shared with the question. Picked on M1 (eval_retrieval.mjs --context): 7 → 4 keeps
+  // termScore: about one rare word shared with the question. Picked on M1 (eval_retrieval.mjs --context): going from 7 to 4 keeps
   // the gold clause text for 113/121 queries instead of 110, at 19.4K characters of context instead of 17.0K (26.1K unpruned)
   const DETAIL_MIN = 4;
-  // keep: details sent (description + citable clause ids) · hot: the ones the question points at, whose clause text is
-  // sent in full too · rest: listed by name only
+  // keep: details sent (description + citable clause ids), hot: the ones the question points at, whose clause text is
+  // sent in full too, rest: listed by name only
   function pick(ids, focus) {
     if (!focus) return { keep: ids, rest: [], hot: new Set(ids) };
     const pointed = id => {
@@ -210,20 +210,20 @@ function makeContext(D, deps) {
   function evidencePaths(ctx, scen, focus) {
     const out = [];
     const focused = d => focus && (focus.details.has(d.id) || d.clause_ids.some(k => focus.clauses.has(k)));
-    const cite = ks => ks[0] ? ' → [[' + ks[0] + ']]' : '';
-    (ctx.rule_eval || []).forEach(r => out.push(r.plan + ' → ' + r.coverage + ' → ผลตามข้อเท็จจริงที่ให้มา: ' + r.outcome_text));
+    const cite = ks => ks[0] ? ' > [[' + ks[0] + ']]' : '';
+    (ctx.rule_eval || []).forEach(r => out.push(r.plan + ' > ' + r.coverage + ' > ผลตามข้อเท็จจริงที่ให้มา: ' + r.outcome_text));
     (ctx.graph_facts || []).forEach(g => {
-      const head = g.plan + ' → ' + g.coverage + ' [' + g.status + ']';
+      const head = g.plan + ' > ' + g.coverage + ' [' + g.status + ']';
       const ds = g.details.filter(d => focused(d) || !QUIET.has(d.type)).sort((a, b) => focused(b) - focused(a)).slice(0, 4);
       if (!ds.length) out.push(head + cite(g.clauses.map(c => c.clause_id)));
-      ds.forEach(d => out.push(head + ' → ' + d.type + ': ' + d.name + cite(d.clause_ids)));
+      ds.forEach(d => out.push(head + ' > ' + d.type + ': ' + d.name + cite(d.clause_ids)));
     });
     scen.forEach(([kind, n, related]) => {
       const byTpl = new Map();
       related.forEach(d => { const t = template(d.id); if (!byTpl.has(t)) byTpl.set(t, { d, plans: [] });
         D.plans.forEach(p => { if (D.coverages.some(c => D.grants[p.id][c.id].details.includes(d.id)) && !byTpl.get(t).plans.includes(p.name)) byTpl.get(t).plans.push(p.name); }); });
-      [...byTpl.values()].slice(0, 2).forEach(({ d, plans }) => out.push(kind + ': ' + n.name + ' → ' + d.type + ': ' + d.name
-        + (plans.length ? ' (' + plans.slice(0, 4).join(', ') + (plans.length > 4 ? ' …' : '') + ')' : '') + cite(d.clause_ids)));
+      [...byTpl.values()].slice(0, 2).forEach(({ d, plans }) => out.push(kind + ': ' + n.name + ' > ' + d.type + ': ' + d.name
+        + (plans.length ? ' (' + plans.slice(0, 4).join(', ') + (plans.length > 4 ? ' ...' : '') + ')' : '') + cite(d.clause_ids)));
     });
     return [...new Set(out)].slice(0, 10);
   }

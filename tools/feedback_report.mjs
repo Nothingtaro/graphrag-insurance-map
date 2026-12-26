@@ -36,23 +36,23 @@ readFileSync(LOG, 'utf8').split('\n').forEach(line => {
 const rows = [...last.values()].filter(r => r.rating);
 const up = rows.filter(r => r.rating === 'up'), down = rows.filter(r => r.rating === 'down');
 const count = (xs, key) => { const m = new Map(); xs.forEach(x => key(x).forEach(k => m.set(k, (m.get(k) || 0) + 1))); return [...m].sort((a, b) => b[1] - a[1]); };
-const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
-const clip = (s, n) => { s = text(s).replace(/\s+/g, ' ').trim(); return md(s.length > n ? s.slice(0, n) + '…' : s); };
+const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '-';
+const clip = (s, n) => { s = text(s).replace(/\s+/g, ' ').trim(); return md(s.length > n ? s.slice(0, n) + ' ...' : s); };
 
 const L = [];
 L.push('# Feedback ของคำตอบ', '');
-L.push(`สร้างจาก \`${LOG_NAME}\` · ${rows.length} คำตอบที่มีคะแนน · 👍 ${up.length} · 👎 ${down.length} (${pct(down.length, rows.length)} ของที่ให้คะแนน)` + (bad ? ` · ข้ามบรรทัดเสีย ${bad}` : ''), '');
-L.push('## แยกตามชนิดคำตอบ', '', '| ชนิด | 👍 | 👎 | สัดส่วน 👎 |', '|---|---|---|---|');
+L.push(`สร้างจาก \`${LOG_NAME}\` · ${rows.length} คำตอบที่มีคะแนน · ถูกใจ ${up.length} · ไม่ถูกใจ ${down.length} (${pct(down.length, rows.length)} ของที่ให้คะแนน)` + (bad ? ` · ข้ามบรรทัดเสีย ${bad}` : ''), '');
+L.push('## แยกตามชนิดคำตอบ', '', '| ชนิด | ถูกใจ | ไม่ถูกใจ | สัดส่วนที่ไม่ถูกใจ |', '|---|---|---|---|');
 Object.keys(KIND).forEach(k => { const u = up.filter(r => r.kind === k).length, d = down.filter(r => r.kind === k).length; if (u + d) L.push(`| ${KIND[k]} | ${u} | ${d} | ${pct(d, u + d)} |`); });
-L.push('', '## เหตุผลของ 👎', '');
+L.push('', '## เหตุผลที่ไม่ถูกใจ', '');
 const reasons = count(down, r => r.reasons && r.reasons.length ? r.reasons : ['(ไม่ได้เลือก)']);
 L.push(reasons.length ? reasons.map(([k, n]) => `- ${REASON[k] || md(k)}: ${n}`).join('\n') : '- ยังไม่มี');
-L.push('', '## แผนและเรื่องที่โดน 👎 บ่อย', '', 'นับจากผลของตัวแยกคำถาม (route) ตอนให้คะแนน', '');
+L.push('', '## แผนและเรื่องที่ไม่ถูกใจบ่อย', '', 'นับจากผลของตัวแยกคำถาม (route) ตอนให้คะแนน', '');
 const byPlan = count(down, r => (r.route && r.route.plans && r.route.plans.length ? r.route.plans : ['(ไม่ระบุแผน)']).map(p => p.startsWith('(') ? p : planName(p)));
 const byCov = count(down, r => [...(r.route && r.route.covs || []).map(covName), ...(r.route && r.route.topics || []), ...(r.route && r.route.events || []).map(evtName), ...(r.route && r.route.factors || []).map(evtName)]);
-L.push('- แผน: ' + (byPlan.map(([k, n]) => `${md(k)} ${n}`).join(' · ') || '–'));
-L.push('- เรื่อง/เหตุการณ์: ' + (byCov.map(([k, n]) => `${md(k)} ${n}`).join(' · ') || '–'));
-L.push('', '## รายการ 👎 (ใหม่สุดก่อน)', '');
+L.push('- แผน: ' + (byPlan.map(([k, n]) => `${md(k)} ${n}`).join(' · ') || '-'));
+L.push('- เรื่อง/เหตุการณ์: ' + (byCov.map(([k, n]) => `${md(k)} ${n}`).join(' · ') || '-'));
+L.push('', '## คำตอบที่ไม่ถูกใจ (ใหม่สุดก่อน)', '');
 down.sort((a, b) => b.ts.localeCompare(a.ts)).forEach(r => {
   L.push(`### ${clip(r.question, 90)}`, '');
   L.push(`- เวลา ${md(r.ts.slice(0, 16).replace('T', ' '))} · ${KIND[r.kind] || md(r.kind)} · ข้อมูลรุ่น ${md(r.data_built || '?')} · fb_id \`${r.fb_id}\``);
@@ -65,7 +65,7 @@ down.sort((a, b) => b.ts.localeCompare(a.ts)).forEach(r => {
 if (!down.length) L.push('ยังไม่มี');
 mkdirSync(new URL('../out/reports/', import.meta.url), { recursive: true });
 writeFileSync(OUT, L.join('\n') + '\n');
-console.log(`feedback: ${rows.length} คำตอบ · 👍 ${up.length} · 👎 ${down.length} → out/reports/feedback.md`);
+console.log(`feedback: ${rows.length} คำตอบ · ถูกใจ ${up.length} · ไม่ถูกใจ ${down.length} · รายงาน out/reports/feedback.md`);
 
 // draft E1 cases from thumbs-down: the router's output at the time is the starting point; a person decides what is right
 if (args.includes('--to-eval')) {
@@ -76,11 +76,11 @@ if (args.includes('--to-eval')) {
   const fresh = down.filter(r => r.question && !known.has(r.question.trim()) && !have.has(r.fb_id)).map(r => ({
     id: 'fb-' + r.fb_id.slice(-6), tag: 'feedback', from_feedback: r.fb_id, q: r.question,
     plans: r.route ? r.route.plans : undefined, covs: r.route && r.route.covs.length ? r.route.covs : undefined,
-    _why: [(r.reasons || []).map(k => REASON[k] || k).join(', '), r.comment].filter(Boolean).join(' — '),
+    _why: [(r.reasons || []).map(k => REASON[k] || k).join(', '), r.comment].filter(Boolean).join(': '),
     _todo: 'ตรวจ plans/covs ให้ถูกตามที่ควรเป็น เพิ่ม clauses/flags/qtype ถ้าต้องการ แล้วย้ายไป questions.json (ลบ from_feedback และฟิลด์ที่ขึ้นต้นด้วย _)'
   }));
-  prev._doc = ['ร่างข้อสอบ E1 จาก 👎 (node tools/feedback_report.mjs --to-eval) ค่า plans/covs คือผลของ router ตอนนั้น ซึ่งอาจผิด ต้องแก้ด้วยมือก่อนย้ายเข้า questions.json'];
+  prev._doc = ['ร่างข้อสอบ E1 จากคำตอบที่ไม่ถูกใจ (node tools/feedback_report.mjs --to-eval) ค่า plans/covs คือผลของ router ตอนนั้น ซึ่งอาจผิด ต้องแก้ด้วยมือก่อนย้ายเข้า questions.json'];
   prev.candidates.push(...fresh);
   writeFileSync(CAND, JSON.stringify(prev, null, 2) + '\n');
-  console.log(`ร่างข้อสอบใหม่ ${fresh.length} ข้อ (รวม ${prev.candidates.length}) → eval/cases/candidates.json`);
+  console.log(`ร่างข้อสอบใหม่ ${fresh.length} ข้อ (รวม ${prev.candidates.length}) เขียนที่ eval/cases/candidates.json`);
 }

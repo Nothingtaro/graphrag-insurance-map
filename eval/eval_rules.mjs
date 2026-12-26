@@ -63,9 +63,9 @@ mkdirSync(new URL('../out/eval/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../out/eval/eval_rules.md', import.meta.url), lines.join('\n') + '\n');
 
 const show = args.includes('--fail') ? rows.filter(x => x.fails.length) : rows;
-show.forEach(x => console.log(`${x.fails.length ? '✗' : '✓'} ${x.s.id.padEnd(9)} ${(x.s.plan + '/' + x.s.cov).padEnd(10)} ${x.r.outcome.padEnd(24)} ${String(x.ded || '').padEnd(5)} ` +
+show.forEach(x => console.log(`${x.fails.length ? 'fail' : 'ok  '} ${x.s.id.padEnd(9)} ${(x.s.plan + '/' + x.s.cov).padEnd(10)} ${x.r.outcome.padEnd(24)} ${String(x.ded || '').padEnd(5)} ` +
   `[${facts1(x.s.facts)}]${x.miss.length ? ' ถาม: ' + x.miss.join(',') : ''}${x.s.target ? ' (target)' : ''}` +
   (x.fails.length ? '\n    - ' + x.fails.join('\n    - ') : '')));
 console.log('\n' + sum.map(x => `${x.t.padEnd(7)} ${x.ok}/${x.n}`).join('\n'));
-console.log(`\nรวม ${ok}/${rows.length} (${pct(ok, rows.length)}) · คำถาม→ข้อเท็จจริง ${qOk}/${withQ.length} · ไม่ผ่านโดยไม่มี target (regression): ${regress.length} · รายงาน out/eval/eval_rules.md`);
+console.log(`\nรวม ${ok}/${rows.length} (${pct(ok, rows.length)}) · อ่านข้อเท็จจริงจากคำถามถูก ${qOk}/${withQ.length} · ไม่ผ่านโดยไม่มี target (regression): ${regress.length} · รายงาน out/eval/eval_rules.md`);
 if (args.includes('--strict') && regress.length) process.exit(1);

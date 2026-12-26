@@ -12,12 +12,12 @@
 //   DENSE_DEPS   (required) the folder given to npm --prefix; transformers.js is imported from its node_modules
 //   DENSE_CACHE  (optional) model download cache, default <DENSE_DEPS>/models. The first run downloads the models
 //                from huggingface.co (e5s 118 MB, e5s32 470 MB, bgem3 570 MB); later runs load from the cache.
-// Outputs (out/, gitignored): dense_ablation.md · dense_ablation.json (--json) · passage vectors
+// Outputs (out/, gitignored): dense_ablation.md, dense_ablation.json (--json), passage vectors
 // dense_<model>_<variant>.json keyed by clause id + a hash of the embedded text, so a rerun embeds only what changed.
 // Variants: head = the A1 contextual header (heading chain, minus a heading the chunk already starts with, the same
-// rule as search.js) + text · plain = text only.
+// rule as search.js) + text; plain = text only.
 // Metrics, the same as M1 (eval/eval_retrieval.mjs): Recall@k = share of queries with at least one gold clause in the
-// top k (a base id matches any of its _pN parts) · MRR@10 = mean 1/rank of the first gold in the top 10 · all@10 =
+// top k (a base id matches any of its _pN parts); MRR@10 = mean 1/rank of the first gold in the top 10; all@10 =
 // every gold clause in the top 10.
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -214,7 +214,7 @@ if (para && verdict.k60) { const b = para.configs[strongest[0]].filtered.r5, h =
 // ---- report
 const f2 = v => (100 * v).toFixed(1), f3 = v => v.toFixed(3);
 const cpu = `${os.cpus()[0].model.trim()} × ${os.cpus().length} threads, Node ${process.version}, transformers.js ${T.env.version || '?'}`;
-const md = [`# A2 dense retrieval + RRF (ablation) — ${new Date().toISOString().slice(0, 10)}`, '',
+const md = [`# A2 dense retrieval + RRF (ablation) ${new Date().toISOString().slice(0, 10)}`, '',
   'ไม่ได้ต่อเข้าแอป · สร้างด้วย `DENSE_DEPS=<DIR> node eval/dense_ablation.mjs` · นับแบบเดียวกับ M1 (eval_retrieval.mjs): Recall@k = สัดส่วนคำถามที่มี gold อย่างน้อยหนึ่งข้อใน top k (base id นับทุก _pN) · MRR@10 · all@10 = gold ครบทุกข้อใน top 10',
   'filtered = ค้นเฉพาะเล่มของแผนที่ router จับได้ (แบบที่หน้าเว็บทำ) · global = ทั้ง corpus · `rrf prod+X` = `search.rrf([BM25 ค่าตั้งต้นของหน้าเว็บ top-50, dense X top-50], k)` · `rrf a1b2+X` = เหมือนกันแต่ใช้ BM25 A1+B2 (`expand: graph`) · head = A1 header + text, plain = text', ''];
 SETS.forEach(s => {
@@ -233,7 +233,7 @@ md.push('## เกณฑ์เปิดใช้ (go/no-go)', '', `เกณฑ�
   verdict.best ? `- hybrid ดีสุดทุก k (เลือกบนชุดทดสอบเอง จึงมองโลกในแง่ดีเกินจริง): ${vline(verdict.best)}` : '',
   verdict.dense ? `- dense อย่างเดียวที่ดีสุด: ${vline(verdict.dense)}` : '',
   verdict.paraphrase_delta_r5 != null ? `- paraphrase.json: R@5 ต่างจาก BM25 ${verdict.paraphrase_delta_r5} จุด` : '- ชุด paraphrase ที่มี gold clause: ไม่มี (ตรวจเงื่อนไข "ไม่แย่ลงบน paraphrase" ไม่ได้)',
-  '', `**ผล: ${{ GO: 'GO — ถึงเกณฑ์ +' + GATE + ' จุดและมีนัยสำคัญ (sign test p < 0.05)', MARGINAL: 'MARGINAL — ถึง +' + GATE + ' จุดแต่ยังไม่มีนัยสำคัญ (sign test p ≥ 0.05)', 'NO-GO': 'NO-GO (⏸️) — ไม่ถึงเกณฑ์' }[verdict.status]}**`, '');
+  '', `**ผล: ${{ GO: 'GO ถึงเกณฑ์ +' + GATE + ' จุดและมีนัยสำคัญ (sign test p < 0.05)', MARGINAL: 'MARGINAL ถึง +' + GATE + ' จุดแต่ยังไม่มีนัยสำคัญ (sign test p ≥ 0.05)', 'NO-GO': 'NO-GO ไม่ถึงเกณฑ์' }[verdict.status]}**`, '');
 writeFileSync(new URL('dense_ablation.md', OUT), md.join('\n'));
 if (args.includes('--json')) {
   const strip = JSON.parse(JSON.stringify(RES)); Object.values(strip).forEach(s => Object.values(s.configs).forEach(c => Object.values(c).forEach(m => { delete m.per; })));

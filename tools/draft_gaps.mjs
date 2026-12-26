@@ -160,7 +160,7 @@ function userPrompt(doc) {
   ].join('\n');
 }
 
-const SYSTEM = `You draft knowledge-graph nodes for a GraphRAG assistant over Thai motor-insurance policy wordings. A hand-curated graph links plans → coverage cells → detail nodes → policy clauses (chunks). Some chunks are not cited by any node yet ("gaps"). For each gap chunk, decide whether the graph should get a node for it and draft that node. A human checks every draft against the policy before anything is merged, and drafts that fail mechanical checks are discarded, so precision matters more than coverage.
+const SYSTEM = `You draft knowledge-graph nodes for a GraphRAG assistant over Thai motor-insurance policy wordings. A hand-curated graph links plans to coverage cells, those to detail nodes, and those to policy clauses (chunks). Some chunks are not cited by any node yet ("gaps"). For each gap chunk, decide whether the graph should get a node for it and draft that node. A human checks every draft against the policy before anything is merged, and drafts that fail mechanical checks are discarded, so precision matters more than coverage.
 
 Node types (one per gap, in "proposal"):
 - detail: a fact that hangs on one coverage cell (plan × coverage). Fields: id, kind, name (short Thai label), desc (one or two plain Thai sentences), clauses. Kinds: cond = condition that must hold for cover; ded = deductible or amount the insured pays or refunds; excl = exclusion; exc = exception to an exclusion (restores cover); why = reason a cell is not covered; note = interpretation or cross-reference; ben = entitlement, benefit or limit. attach_to.plan and attach_to.coverage are required.
@@ -175,7 +175,7 @@ Rules:
 3. node.clauses must contain the gap chunk id, and may add ids of neighbour chunks shown under that gap. Nothing else.
 4. Use only the plan, coverage and topic ids listed for this document. Put a detail on the single coverage cell it most directly limits; prefer a cell whose status is not N.
 5. Do not duplicate existing nodes (listed in existing_nodes and in cited_by). If the gap only repeats one, answer none and name it in reason.
-6. id: snake_case, following the existing patterns: details <template>_<clause_prefix> (e.g. rent_t1), deadlines dl_… or ob_…, definitions def_…; never reuse an existing id.
+6. id: snake_case, following the existing patterns: details <template>_<clause_prefix> (e.g. rent_t1), deadlines dl_* or ob_*, definitions def_*; never reuse an existing id.
 7. Write name, desc, sum, who, when, what, term and reason in Thai, in the plain register of the examples. Copy amounts and numbers exactly.
 8. confidence: high = the text says it plainly; medium = needs a small reading; low = interpretive.
 Return exactly one entry per gap, in the given order.`;

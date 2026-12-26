@@ -58,7 +58,7 @@ mkdirSync(new URL('../out/eval/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../out/eval/eval.md', import.meta.url), lines.join('\n') + '\n');
 
 const show = args.includes('--fail') ? rows.filter(x => x.fails.length) : rows;
-show.forEach(x => console.log(`${x.fails.length ? '✗' : '✓'} ${x.q.id.padEnd(7)} ${x.q.q}\n    plans [${x.r.plans}] covs [${x.r.covs}] topics [${x.r.topics}] flags [${x.flags}] qtype [${x.r.qtype || []}]${x.fails.length ? '\n    - ' + x.fails.join('\n    - ') : ''}`));
+show.forEach(x => console.log(`${x.fails.length ? 'fail' : 'ok  '} ${x.q.id.padEnd(7)} ${x.q.q}\n    plans [${x.r.plans}] covs [${x.r.covs}] topics [${x.r.topics}] flags [${x.flags}] qtype [${x.r.qtype || []}]${x.fails.length ? '\n    - ' + x.fails.join('\n    - ') : ''}`));
 console.log('\n' + sum.map(x => `${x.t.padEnd(13)} ${x.ok}/${x.n}`).join('\n'));
 const sized = rows.filter(x => x.size), avgSize = Math.round(sized.reduce((a, x) => a + x.size, 0) / (sized.length || 1));
 console.log(`ขนาด context เฉลี่ย ${avgSize.toLocaleString()} ตัวอักษร (${sized.length} คำถามที่ถึงขั้นค้น) · สูงสุด ${Math.max(0, ...sized.map(x => x.size)).toLocaleString()}`);

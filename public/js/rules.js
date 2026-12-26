@@ -207,7 +207,7 @@ function makeRules(D) {
   const baht = x => Number(x).toLocaleString('en-US') + ' บาท';
   function explain(res) {
     const p = D.plans.find(x => x.id === res.plan), c = D.coverages.find(x => x.id === res.cov);
-    const lines = [(p ? p.name : res.plan) + ' · ' + (c ? c.name : res.cov) + ': ' + OUT[res.outcome]];
+    const lines = [(p ? p.name : res.plan) + ' เรื่อง' + (c ? c.name : res.cov) + ': ' + OUT[res.outcome]];
     if (res.outcome === 'not_covered') {
       const g = grantOf(res.plan, res.cov);
       g.details.filter(id => (D.details[id] || {}).kind === 'why').forEach(id => lines.push('เหตุผล: ' + nameOf(id) + ' ' + cite(id)));

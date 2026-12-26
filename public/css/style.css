@@ -505,7 +505,7 @@ body.techmode .tech-on{display:inline}
 .hist-link:focus-visible{outline-offset:-2px}
 .hist-item:hover .hist-link,.hist-item.menu-on .hist-link{background:var(--row-hover)}
 .hist-item.on .hist-link{background:var(--row-on)}
-/* long titles fade out instead of ending in an ellipsis; the fade widens where the ⋯ button sits */
+/* long titles fade out instead of ending in an ellipsis; the fade widens where the three-dot button sits */
 .hi-t,.hi-s{display:block;width:100%;white-space:nowrap;overflow:hidden;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent)}
 .hi-t{font-size:14px;line-height:22px}
 .hi-s{font-size:13px;line-height:18px;color:var(--ink-2)}
@@ -519,7 +519,7 @@ input.rename{display:block;width:100%;height:36px;margin:0;border:1px solid var(
 .hist-empty{margin:16px 10px;font-size:13.5px;line-height:1.55;color:var(--ink-2)}
 .hist-note{margin:0;padding:10px 18px 12px;font-size:13px;color:var(--ink-3);flex-shrink:0}
 
-/* the ⋯ menu of a chat row */
+/* the three-dot menu of a chat row */
 .hmenu{position:fixed;z-index:60;min-width:188px;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 4px rgba(27,43,72,.06),0 12px 32px rgba(27,43,72,.14);animation:fade .12s var(--ease)}
 .hmenu[hidden]{display:none}
 .hmenu .menu-item{min-height:36px;padding:6px 10px}
@@ -638,7 +638,7 @@ body.chat-wide .msgs{padding-top:32px}
 @media (max-width:899px){
   .app{grid-template-rows:auto minmax(0,1fr) auto;min-height:0}
 
-  /* top bar: history · app name, or the open chat's name on the chat screen · new chat, info, options */
+  /* top bar: history, then the app name or the open chat's name, then new chat, info and options */
   .appbar{grid-template-columns:auto minmax(0,1fr) auto;gap:2px;height:auto;min-height:52px;
     padding:env(safe-area-inset-top) max(4px,env(safe-area-inset-right)) 0 max(4px,env(safe-area-inset-left))}
   .appbar .views{display:none}

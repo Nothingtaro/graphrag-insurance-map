@@ -96,21 +96,23 @@ function report(saved) {
   const n = k => rows.filter(r => kind(r) === k).length;
   const sum = k => rows.reduce((s, r) => s + ((r.a.usage || {})[k] || 0), 0), price = PRICE[saved.model];
   const cost = price ? ` · ประมาณ $${((sum('input') * price[0] + sum('output') * price[1]) / 1e6).toFixed(3)}` : '';
+  const hard = rows.filter(r => PR.formal(r.a.text).length);
   const high = r => r.g ? r.g.flags.filter(f => f.level === 'high') : [];
   const L = [`# คำตอบของ Claude เทียบกับเฉลย (${saved.at.slice(0, 10)})`, '',
     `โมเดล ${saved.model} · effort ${saved.effort} · ผ่าน ${n('pass')}/${rows.length} · ไม่ผ่าน ${n('fail')} · ต้องให้คนอ่าน ${n('unclear')} · เรียกไม่สำเร็จ ${n('error')}`,
     `token เข้า ${sum('input').toLocaleString('en-US')} ออก ${sum('output').toLocaleString('en-US')}${cost}`, '',
+    `คำตอบที่ยังมีคำทางการจากกรมธรรม์ ${hard.length} ข้อ${hard.length ? ': ' + hard.map(r => `${r.c.id} (${PR.formal(r.a.text).join(', ')})`).join(' · ') : ''}`, '',
     '| กลุ่ม | ผ่าน |', '|---|---|',
     ...[...new Set(rows.map(r => r.c.group))].map(g => { const of = rows.filter(r => r.c.group === g); return `| ${g} | ${of.filter(r => kind(r) === 'pass').length}/${of.length} |`; })];
   rows.filter(r => kind(r) !== 'pass' || r.a.stop !== 'end_turn').forEach(({ a, c, g }) => {
-    L.push('', `## ${c.id}`, '', `ถาม: ${c.turns.map(t => t.q).join(' → ')}`, '');
+    L.push('', `## ${c.id}`, '', `ถาม: ${c.turns.map(t => t.q).join(' แล้วถามต่อว่า ')}`, '');
     if (a.error) L.push(`เรียกไม่สำเร็จ: ${a.error}`);
     else L.push(...g.fails.map(f => `- [${f.kind}] ${f.what}`), ...(a.stop === 'end_turn' ? [] : [`- [stop] ${a.stop}`]), '', `Claude: ${a.text}`);
     L.push('', `เฉลย: ${c.gold}`);
   });
   const flagged = rows.filter(r => high(r).length);
   L.push('', `## ตัวตรวจของหน้าเว็บเตือน ${flagged.length} ข้อ`, '', ...flagged.map(r => `- ${r.c.id} (${kind(r)}): ${high(r).map(f => `${f.kind} ${f.about}`).join(' | ')}`));
-  return { text: L.join('\n') + '\n', head: L.slice(2, 4).join('\n') };
+  return { text: L.join('\n') + '\n', head: L.slice(2, 6).filter(Boolean).join('\n') };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href, args = process.argv.slice(2);

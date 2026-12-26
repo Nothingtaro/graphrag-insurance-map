@@ -57,4 +57,10 @@ Object.entries(BREAK).forEach(([name, b]) => {
   rate[name] = hit / n;
   console.log(`${name}: พบ ${hit}/${n}`);
 });
-if (args.includes('--strict') && (miss || extra)) process.exitCode = 1;
+
+// everyday wording is read the same way as the policy's: whose damage, paid or not
+const PLAIN = [['เคลมไม่ได้ค่ะ', null, 'neg'], ['เคลมไม่ได้เพราะรถไม่ได้ชนกับรถ', null, 'neg'], ['เคลมค่าซ่อมกันชนหน้ากับไฟหน้าได้ค่ะ', null, 'pos'], ['ประกันซ่อมรถคุณให้ค่ะ', 'own', 'pos'],
+  ['ประกันไม่ซ่อมให้ค่ะ', null, 'neg'], ['ประกันจ่ายค่าซ่อมรถของคู่กรณีให้ค่ะ', 'third', 'pos'], ['ได้ค่ะ ประกันจ่ายค่าซ่อมรถอีกฝ่ายให้', 'third', 'pos'], ['ประกันจ่ายค่าซ่อมรถคุณ แล้วซ่อมรถคู่กรณีให้ด้วย', 'own', 'pos']];
+const misread = PLAIN.filter(([t, side, way]) => { const r = CK.statements(t).find(x => x.pos !== x.neg); return !r || !r[way] || r.side !== side; });
+console.log(`\n--- ภาษาพูด: อ่านถูก ${PLAIN.length - misread.length}/${PLAIN.length}` + misread.map(x => '\n  อ่านผิด ' + x[0]).join(''));
+if (args.includes('--strict') && (miss || extra || misread.length)) process.exitCode = 1;

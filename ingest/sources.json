@@ -16,7 +16,7 @@
       "origin": { "url": "https://oiceservice.oic.or.th/document/File/Law/962/3c7713b4-3f9d-4564-9a05-20e1ea0af3a0.2567%20%E0%B8%81%E0%B8%98%20%E0%B8%A3%E0%B8%96%E0%B8%A2%E0%B8%99%E0%B8%95%E0%B9%8C%20%E0%B8%AA%E0%B8%B1%E0%B8%99%E0%B8%94%E0%B8%B2%E0%B8%9B%2013.1.68.pdf",
                   "local": "external/motor-insurance/oic-order-46-2567/source.pdf", "sha256": "0e1c329c5cf5437a7b47e8461fdd7a689c113aa5839b9180729aa78e6b29dde0", "pages": "242-254" } },
     { "id": "oic-motor-end-2567", "key": "END", "prefix": "end", "file": "oic/46-2567_endorsements.pdf", "product": "standard", "policy_type": "1/2/3", "with": ["T1", "T2", "T3", "T5"],
-      "title": "เอกสารแนบท้ายกรมธรรม์ประกันภัยรถยนต์ (ร.ย.04–31 น้ำท่วม ภัยธรรมชาติ)",
+      "title": "เอกสารแนบท้ายกรมธรรม์ประกันภัยรถยนต์ (ร.ย.04 ถึง 31 น้ำท่วม ภัยธรรมชาติ)",
       "issuer": "แบบมาตรฐาน คปภ. แนบท้ายคำสั่งนายทะเบียนที่ 46/2567", "effective": "1 มกราคม 2568 (รถทุกคันตั้งแต่ 1 มกราคม 2569)", "edition": "2568",
       "origin": { "url": "https://oiceservice.oic.or.th/document/File/Law/962/3c7713b4-3f9d-4564-9a05-20e1ea0af3a0.2567%20%E0%B8%81%E0%B8%98%20%E0%B8%A3%E0%B8%96%E0%B8%A2%E0%B8%99%E0%B8%95%E0%B9%8C%20%E0%B8%AA%E0%B8%B1%E0%B8%99%E0%B8%94%E0%B8%B2%E0%B8%9B%2013.1.68.pdf",
                   "local": "external/motor-insurance/oic-order-46-2567/source.pdf", "sha256": "0e1c329c5cf5437a7b47e8461fdd7a689c113aa5839b9180729aa78e6b29dde0", "pages": "63-88,92-99" } },
