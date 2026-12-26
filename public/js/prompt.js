@@ -3,6 +3,7 @@
 //   message({ text, ctx, table })   the last user message; without ctx = a follow-up answered from the conversation alone
 //   tidy(text)                      the answer with citations written the wrong way put right
 //   plain                           the everyday words every answer is written in; formal(text) = policy wording left in an answer
+//   cutNext(text), nextLines(text)  the answer without the line of follow-up questions, and those questions
 //   shown(cells, compared, carry)   the plan x coverage pairs shown next to the answer; asTable(list) = shown as a table
 // eslint-disable-next-line no-unused-vars
 function makePrompt(D) {
@@ -41,6 +42,7 @@ function makePrompt(D) {
 
   // Everyday words for every answer: read by customers, and by sales staff who pass the answer on. The policy's own wording
   // is what Claude copies when it is not told what to write instead
+  const CITES = /\[\[[^\]]*\]\]/g;
   const INSTEAD = [
     ['ผู้เอาประกันภัย', 'คุณ (ถ้าผู้ถามไม่ใช่เจ้าของประกัน ใช้ เจ้าของประกัน)'],
     ['ผู้ขับขี่', 'คนขับ'],
@@ -74,6 +76,22 @@ function makePrompt(D) {
     'คำทางการที่ลูกค้าต้องใช้ตอนคุยกับบริษัท ให้บอกความหมายคู่กันครั้งแรกที่พูดถึง เช่น ค่าเสียหายส่วนแรก (เงินที่คุณต้องจ่ายเอง) 1,000 บาท, ทุนประกัน (วงเงินสูงสุดที่ประกันจ่าย), เอกสารแนบท้าย (ความคุ้มครองที่ซื้อเพิ่ม), เสียหายสิ้นเชิง (รถพังหนักจนถือว่าซ่อมไม่คุ้ม), ตารางกรมธรรม์ (หน้าที่บอกวงเงินของคุณ)',
     'เขียนให้ง่ายแต่ห้ามเปลี่ยนความหมาย ผลสรุป เงื่อนไข กรณีที่ไม่จ่าย ตัวเลข และการอ้างอิงต้องครบและตรงกับข้อมูล ห้ามพูดกว้างกว่ากรมธรรม์ และห้ามรับปากว่าเคลมได้แน่นอน ก่อนส่งให้อ่านทวน ถ้ายังมีคำที่ห้ามเหลืออยู่ ให้แก้ก่อน'
   ].join('\n');
+  // Follow-up questions: Claude words them from what was just asked and from evidence it has not used yet; the page shows
+  // one only when its own search can answer it (next.js). Written after the answer, so they cost a line and no extra call
+  const NEXT = [
+    'หลังคำตอบ ให้ขึ้นบรรทัดใหม่ เขียน ">>ถามต่อ:" ตามด้วยคำถามที่คนถามคนนี้น่าจะอยากรู้ต่อ ไม่เกิน 2 ข้อ คั่นด้วย | บรรทัดนี้ไม่ใช่ส่วนหนึ่งของคำตอบ ไม่นับในจำนวนประโยค ไม่ใส่ข้ออ้างอิง',
+    'เลือกจากเรื่องที่มีคำตอบในข้อมูลชุดนี้แต่ยังไม่ได้พูดถึง และจะเปลี่ยนสิ่งที่เขาต้องทำหรือต้องจ่ายในเหตุการณ์นี้ เช่น คนที่เคลมไม่ได้มักถามว่าแผนไหนเคลมได้หรือซื้อเพิ่มได้ไหม คนที่รถหายมักถามว่าถ้าเจอรถทีหลังต้องทำอย่างไร คนที่บริษัทจ่ายแทนไปก่อนมักถามว่าต้องคืนเงินภายในกี่วัน',
+    'เขียนเป็นคำถามสั้น ๆ แบบที่ลูกค้าพิมพ์เอง ไม่เกิน 45 ตัวอักษร พูดถึงเหตุการณ์ของเขาโดยตรง อ่านแล้วเข้าใจโดยไม่ต้องดูคำตอบข้างบน ห้ามถามเรื่องที่คุยไปแล้ว ห้ามถามกว้าง ๆ อย่าง "มีเงื่อนไขอะไรอีก" ถ้าไม่มีเรื่องที่มีประโยชน์จริง ให้เขียน ">>ถามต่อ: -"'
+  ].join('\n');
+  // Claude may drop the arrows, make them bold or quote them; "ถามต่อ:" at the start of a line is enough
+  const NEXT_LINE = /(?:^|\n)[ \t*_]*(?:(?:>|&gt;)[ \t]*){0,3}[*_]*ถามต่อ[*_]*[ \t]*[:：][\s\S]*$|[ \t]*\n?[ \t*_]*(?:>|&gt;){2}[ \t]*ถามต่อ[\s\S]*$/;
+  const HALF = /(?:^|\n)[ \t*_]*(?:(?:>|&(?:g(?:t;?)?)?)[ \t]*){0,3}[*_]*(?:ถ|ถา|ถาม|ถามต|ถามต่|ถามต่อ)?[*_ \t]*$|[ \t]*(?:>|&gt;){1,2}[ \t]*(?:ถ|ถา|ถาม|ถามต|ถามต่|ถามต่อ)?$/;
+  // the answer without that line, also while the line is still being streamed
+  const cutNext = (text, live) => { const t = String(text || '').replace(NEXT_LINE, ''); return (live ? t.replace(HALF, '') : t).trimEnd(); };
+  function nextLines(text) {
+    const m = String(text || '').match(NEXT_LINE);
+    return !m ? [] : m[0].replace(/^[\s*_>]*(?:&gt;)*[\s*_]*ถามต่อ[*_\s]*[:：]?[*_]*/, '').split(/[|\n]/).map(s => s.replace(CITES, '').replace(/^[\s\-•*"“\d.)]+|[\s"”*]+$/g, '')).filter(s => s.length >= 6 && s.length <= 70 && !/[<>\[\]{}]|https?:/.test(s)).slice(0, 2);
+  }
   const FORMAL = /ยานพาหนะทางบก|สินไหม|บุคคลภายนอก|ผู้เอาประกัน|ผู้ขับขี่|ข้อยกเว้น|ไล่เบี้ย|ความรับผิด|จำนวนเงินเอาประกันภัย|กรรมสิทธิ์|บอกเลิก|วินาศภัย|โดยสภาพ|ฉันสามี|ยักยอก|ชดใช้|หนังสือเรียกร้อง|ดังกล่าว|ทั้งนี้|อันเกิดจาก|นับแต่|ร้อยละ/g;
   const formal = text => [...new Set(String(text || '').match(FORMAL) || [])];
 
@@ -113,11 +131,11 @@ function makePrompt(D) {
 
   function message({ text, ctx, table }) {
     return (ctx
-      ? RAG_RULES + '\n\nข้อมูลที่ระบบค้นมาให้ (JSON):\n' + JSON.stringify(ctx) + '\n\n' + ANSWER_STYLE + (table ? '\n' + TABLE_NOTE : '')
+      ? RAG_RULES + '\n\nข้อมูลที่ระบบค้นมาให้ (JSON):\n' + JSON.stringify(ctx) + '\n\n' + ANSWER_STYLE + (table ? '\n' + TABLE_NOTE : '') + '\n' + NEXT
       : RAG_RULES + '\n\n' + ANSWER_STYLE + '\n\n' + FOLLOW_UP_RULE) + '\n\nคำถามล่าสุดของผู้ใช้: ' + text;
   }
   // Claude now and then writes a citation as a markdown link, [ค่าเสียหายเบื้องต้น](cmi_g_4): the words stay, the link
   // becomes the citation the page knows
   const tidy = text => String(text || '').replace(/(?<!\[)\[([^\[\]\n]+)\]\(\s*([a-z0-9_]+)\s*\)/gi, (all, words, id) => Object.hasOwn(D.clauses, id) ? words + ' [[' + id + ']]' : all);
-  return { message, shown, asTable, tidy, plain: PLAIN, formal };
+  return { message, shown, asTable, tidy, plain: PLAIN, formal, cutNext, nextLines };
 }

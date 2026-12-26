@@ -1,5 +1,5 @@
 // Local server for the GraphRAG insurance map.
-// Serves ./public and proxies chat turns to the Claude API, so the API key stays on this machine.
+// Serves ./public and the source PDFs, and proxies chat turns to the Claude API, so the API key stays on this machine.
 // The tool loop runs in the browser (public/js/claude-local.js) because the tools drive the graph UI.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -31,8 +31,8 @@ const hasFallback = model => !/haiku/i.test(model);
 const client = new Anthropic();
 
 const TYPES = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.woff2': 'font/woff2', '.json': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2', '.pdf': 'application/pdf', '.json': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'
 };
 
 // The page loads nothing from other hosts and has no inline script, so injected markup could not run or send anything out.
@@ -43,17 +43,22 @@ const HEADERS = {
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin'
 };
 
+// The PDFs behind the answers, by the name the page asks for ("/doc/oic/46-2567_cmi.pdf"). Only the documents in sources.json:
+// doc/ may hold other files on this machine.
+const SOURCES = JSON.parse(fs.readFileSync(path.join(here, 'ingest', 'sources.json'), 'utf8'));
+const PDFS = new Map(SOURCES.documents.map(d => ['/doc/' + d.file, path.join(here, SOURCES.source_dir, d.file)]));
+
 function serveStatic(req, res) {
   let urlPath;
   try { urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }   // "/%"
   if (urlPath.includes('\0')) { res.writeHead(400).end(); return; }   // fs.readFile throws on it
-  const file = path.normalize(path.join(PUBLIC, urlPath === '/' ? 'index.html' : urlPath));
-  if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403).end(); return; }
+  const pdf = PDFS.get(urlPath), file = pdf || path.normalize(path.join(PUBLIC, urlPath === '/' ? 'index.html' : urlPath));
+  if (!pdf && !file.startsWith(PUBLIC + path.sep)) { res.writeHead(403).end(); return; }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404, { 'content-type': 'text/plain' }).end('not found'); return; }
     const ext = path.extname(file);
     // revalidate code and markup on every load so edits show up without a hard refresh; fonts rarely change
-    const cache = ['.html', '.js', '.css'].includes(ext) ? 'no-cache' : 'public, max-age=86400';
+    const cache = ['.html', '.js', '.mjs', '.css'].includes(ext) ? 'no-cache' : 'public, max-age=86400';
     res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': cache }).end(buf);
   });
 }

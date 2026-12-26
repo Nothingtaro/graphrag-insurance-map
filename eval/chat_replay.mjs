@@ -1,5 +1,5 @@
 // Plays a conversation through the page's own code, without a browser and without calling Claude: which plan, coverage and
-// facts each message is answered with, and the evidence Claude would get. Used by eval_followup.mjs and eval_check.mjs.
+// facts each message is answered with, and the evidence Claude would get. Used by eval_followup.mjs, eval_check.mjs, eval_next.mjs and eval_answer.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ export const D = load('data.js', 'DATA');
 export const RT = load('route.js', 'makeRouter')(D), RL = load('rules.js', 'makeRules')(D), ST = load('situation.js', 'makeSituation')(D, RL);
 export const CX = load('context.js', 'makeContext')(D, { router: RT, search: load('search.js', 'makeSearch')(D), rules: RL });
 export const CK = load('check.js', 'makeChecker')(D, RL), PR = load('prompt.js', 'makePrompt')(D);
+export const NX = load('next.js', 'makeNext')({ router: RT, situation: ST, context: CX });
 
 // the same steps as ask() in app.js. turns: strings, or { text, facts } for an answer given by button.
 // Returns one entry per turn: { retrieve, plans, covs, facts (what it is about), m (merged question), b (built context), outcomes, prior (clauses of the last 4 turns),

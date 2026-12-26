@@ -59,7 +59,8 @@ Object.entries(BREAK).forEach(([name, b]) => {
 });
 
 // everyday wording is read the same way as the policy's: whose damage, paid or not
-const PLAIN = [['เคลมไม่ได้ค่ะ', null, 'neg'], ['เคลมไม่ได้เพราะรถไม่ได้ชนกับรถ', null, 'neg'], ['เคลมค่าซ่อมกันชนหน้ากับไฟหน้าได้ค่ะ', null, 'pos'], ['ประกันซ่อมรถคุณให้ค่ะ', 'own', 'pos'],
+const PLAIN = [['เคลมไม่ได้ค่ะ', null, 'neg'], ['ประกันชั้น 3 จ่ายค่าซ่อมรถพ่อไม่ได้ค่ะ', null, 'neg'], ['ซ่อมรถคุณไม่ได้ค่ะ', 'own', 'neg'], ['ประเภท 2+ ซ่อมรถคุณไม่ได้ เพราะชนเสาเอง', 'own', 'neg'],
+  ['ประกันจ่ายค่าซ่อมรถคุณ แต่บอกจำนวนเงินไม่ได้ค่ะ', 'own', 'pos'], ['ประกันจ่ายให้คู่กรณี ตัวเลขบอกไม่ได้ค่ะ', 'third', 'pos'], ['เคลมไม่ได้เพราะรถไม่ได้ชนกับรถ', null, 'neg'], ['เคลมค่าซ่อมกันชนหน้ากับไฟหน้าได้ค่ะ', null, 'pos'], ['ประกันซ่อมรถคุณให้ค่ะ', 'own', 'pos'],
   ['ประกันไม่ซ่อมให้ค่ะ', null, 'neg'], ['ประกันจ่ายค่าซ่อมรถของคู่กรณีให้ค่ะ', 'third', 'pos'], ['ได้ค่ะ ประกันจ่ายค่าซ่อมรถอีกฝ่ายให้', 'third', 'pos'], ['ประกันจ่ายค่าซ่อมรถคุณ แล้วซ่อมรถคู่กรณีให้ด้วย', 'own', 'pos']];
 const misread = PLAIN.filter(([t, side, way]) => { const r = CK.statements(t).find(x => x.pos !== x.neg); return !r || !r[way] || r.side !== side; });
 console.log(`\n--- ภาษาพูด: อ่านถูก ${PLAIN.length - misread.length}/${PLAIN.length}` + misread.map(x => '\n  อ่านผิด ' + x[0]).join(''));

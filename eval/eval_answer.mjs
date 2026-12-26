@@ -16,12 +16,14 @@
 //   strength  official = policy form, law or OIC statement; medium = articles that agree but no official document; none = nothing to cite
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { D, CK, PR, play } from './chat_replay.mjs';
+import { D, CK, PR, NX, play } from './chat_replay.mjs';
 
 export const cases = JSON.parse(fs.readFileSync(new URL('cases/answers.json', import.meta.url), 'utf8'));
 const CITE = /\[\[\s*([a-z0-9_]+)\s*\]\]/gi;
 const cited = t => [...new Set([...t.matchAll(CITE)].map(m => m[1]))];
 const like = (id, pat) => pat.endsWith('*') ? id.startsWith(pat.slice(0, -1)) : id === pat;
+// symbols the prompt asks Claude not to use
+const SYMBOLS = /[→←↔·—•…]|\p{Extended_Pictographic}/u;
 const plain = t => t.replace(CITE, ' ').replace(/[*#|]/g, ' ').replace(/(\d),(?=\d{3})/g, '$1').replace(/\s+/g, ' ').trim();
 
 // what the page would send for this conversation
@@ -32,7 +34,7 @@ export function evidence(c) {
 const grams = s => { const t = s.replace(/\s+/g, ''); return new Set(Array.from({ length: Math.max(0, t.length - 2) }, (_, i) => t.slice(i, i + 3))); };
 // -> { fails: [{ kind, what }], flags } ; no fails = the answer passes, only 'unclear' = a person has to read it
 export function grade(c, text, x = evidence(c)) {
-  text = PR.tidy(text);   // as the page does before it shows or checks an answer
+  text = PR.tidy(PR.cutNext(text));   // as the page does before it shows or checks an answer
   const fails = [], t = plain(text), nums = new Set(CK.numbers(text).map(n => n.key)), ids = cited(text);
   const has = p => (p.num || []).some(k => nums.has(k)) || (p.any || []).some(r => new RegExp(r).test(t));
   c.must.forEach(p => { if (!has(p)) fails.push({ kind: 'must', what: p.what }); });
@@ -96,23 +98,30 @@ function report(saved) {
   const n = k => rows.filter(r => kind(r) === k).length;
   const sum = k => rows.reduce((s, r) => s + ((r.a.usage || {})[k] || 0), 0), price = PRICE[saved.model];
   const cost = price ? ` · ประมาณ $${((sum('input') * price[0] + sum('output') * price[1]) / 1e6).toFixed(3)}` : '';
-  const hard = rows.filter(r => PR.formal(r.a.text).length);
+  const said = r => PR.cutNext(r.a.text || '');
+  const hard = rows.filter(r => PR.formal(said(r)).length), marked = rows.filter(r => SYMBOLS.test(said(r)));
+  // the follow-up questions Claude wrote, and the ones the page would show under the answer
+  const offers = rows.filter(r => r.g).map(r => { const x = evidence(r.c), lines = PR.nextLines(r.a.text); return { r, lines, shown: x.m ? NX.pick(lines, x.m.next, r.c.turns.map(t => t.q)) : [] }; });
+  const total = k => offers.reduce((s, o) => s + o[k].length, 0);
   const high = r => r.g ? r.g.flags.filter(f => f.level === 'high') : [];
   const L = [`# คำตอบของ Claude เทียบกับเฉลย (${saved.at.slice(0, 10)})`, '',
     `โมเดล ${saved.model} · effort ${saved.effort} · ผ่าน ${n('pass')}/${rows.length} · ไม่ผ่าน ${n('fail')} · ต้องให้คนอ่าน ${n('unclear')} · เรียกไม่สำเร็จ ${n('error')}`,
     `token เข้า ${sum('input').toLocaleString('en-US')} ออก ${sum('output').toLocaleString('en-US')}${cost}`, '',
-    `คำตอบที่ยังมีคำทางการจากกรมธรรม์ ${hard.length} ข้อ${hard.length ? ': ' + hard.map(r => `${r.c.id} (${PR.formal(r.a.text).join(', ')})`).join(' · ') : ''}`, '',
+    `คำตอบที่ยังมีคำทางการจากกรมธรรม์ ${hard.length} ข้อ${hard.length ? ': ' + hard.map(r => `${r.c.id} (${PR.formal(said(r)).join(', ')})`).join(' · ') : ''}`, '',
+    `คำตอบที่มีลูกศร จุดคั่น ขีดยาว หรืออีโมจิ ${marked.length} ข้อ${marked.length ? ': ' + marked.map(r => r.c.id).join(', ') : ''}`, '',
+    `คำถามต่อเนื่องที่ Claude เขียน ${total('lines')} ข้อ หน้าเว็บค้นเจอคำตอบและแสดง ${total('shown')} ข้อ คำตอบที่มีคำถามให้กดต่อ ${offers.filter(o => o.shown.length).length}/${offers.length}`, '',
     '| กลุ่ม | ผ่าน |', '|---|---|',
     ...[...new Set(rows.map(r => r.c.group))].map(g => { const of = rows.filter(r => r.c.group === g); return `| ${g} | ${of.filter(r => kind(r) === 'pass').length}/${of.length} |`; })];
   rows.filter(r => kind(r) !== 'pass' || r.a.stop !== 'end_turn').forEach(({ a, c, g }) => {
     L.push('', `## ${c.id}`, '', `ถาม: ${c.turns.map(t => t.q).join(' แล้วถามต่อว่า ')}`, '');
     if (a.error) L.push(`เรียกไม่สำเร็จ: ${a.error}`);
-    else L.push(...g.fails.map(f => `- [${f.kind}] ${f.what}`), ...(a.stop === 'end_turn' ? [] : [`- [stop] ${a.stop}`]), '', `Claude: ${a.text}`);
+    else L.push(...g.fails.map(f => `- [${f.kind}] ${f.what}`), ...(a.stop === 'end_turn' ? [] : [`- [stop] ${a.stop}`]), '', `Claude: ${PR.cutNext(a.text)}`);
     L.push('', `เฉลย: ${c.gold}`);
   });
   const flagged = rows.filter(r => high(r).length);
   L.push('', `## ตัวตรวจของหน้าเว็บเตือน ${flagged.length} ข้อ`, '', ...flagged.map(r => `- ${r.c.id} (${kind(r)}): ${high(r).map(f => `${f.kind} ${f.about}`).join(' | ')}`));
-  return { text: L.join('\n') + '\n', head: L.slice(2, 6).filter(Boolean).join('\n') };
+  L.push('', '## คำถามต่อเนื่อง', '', ...offers.map(o => `- ${o.r.c.id}: ${o.lines.map(q => o.shown.includes(q) ? q : q + ' (ไม่แสดง)').join(' | ') || 'ไม่มี'}`));
+  return { text: L.join('\n') + '\n', head: L.slice(2, 12).filter(Boolean).join('\n') };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href, args = process.argv.slice(2);

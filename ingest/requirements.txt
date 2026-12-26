@@ -2,3 +2,4 @@
 # and these exact versions rebuild public/js/data.js byte-for-byte.
 pymupdf==1.27.2.3
 pythainlp==5.3.4
+numpy==1.26.4

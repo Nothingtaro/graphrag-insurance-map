@@ -14,13 +14,14 @@ Use Python 3.11+ in a fresh virtual environment. The versions in `requirements.t
 PyMuPDF 2.x extracts some Thai lines differently, and `build_data.py` then refuses to build because quoted phrases no longer match.
 
 ```bash
-pip install -r ingest/requirements.txt       # pymupdf, pythainlp (pinned)
+pip install -r ingest/requirements.txt       # pymupdf, pythainlp, numpy (pinned)
 python -I ingest/split_sources.py            # only after downloading a registrar order again: cut the pages each
                                              #   document uses into doc/oic/ (the cut PDFs are committed; --check verifies)
 python -I ingest/extract.py                  # phase 1: every document in sources.json (or --only ev-t1-2568)
 python -I ingest/quality.py                  # quality report, written to out/build/quality.md
 python -I ingest/build_data.py               # phase 2: writes public/js/data.js and out/build/structure.md (--check = validate only)
                                              #   also runs check_bm25.mjs --verify (requires node)
+python -I ingest/places.py                   # after build_data.py: writes public/js/places.js, about 20 seconds (--report: fit per document)
 node eval/check_bm25.mjs                   # what full-text search (the app's own BM25) finds for the example questions
 python -I -m unittest discover -s ingest/tests -v
 ```
@@ -44,6 +45,7 @@ Everything under `out/` is generated and is not committed. `npm test` runs every
 | `knowledge/interp_review.py` | Review status of each interpretive reading |
 | `knowledge/vehicles.py` | Car brands and models sold in Thailand with their powertrain (BEV, PHEV, EREV, HEV, ICE or ambiguous), so `route.js` can choose EV or standard wordings. `python -I -X utf8 ingest/knowledge/vehicles.py` runs a self-check |
 | `build_data.py` | Phase 2: merges both layers, validates every reference, and writes `public/js/data.js` |
+| `places.py` | Finds where each clause is printed on its PDF page and writes the outlines the page draws there. Edges are moved into the gap between two printed lines, so an outline does not cross the text. A clause that cannot be placed is left out, and the page says so |
 | `knowledge/rules.py` | C1: evaluable conditions (`when` / `effect`) on condition templates, and the facts they test; `partial` marks a rule that covers only some of the cases its exclusion lists; validated by the build |
 
 ### Outputs (`out/build/`, generated)

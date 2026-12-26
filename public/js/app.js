@@ -1,8 +1,13 @@
 (function () {
   const D = DATA;
-  const C = { ink: '#1B2B48', ink2: '#4A5872', paper: '#F4F6F8', cov: '#0F7B6C', cond: '#A86A12', no: '#B5412E', ev: '#6B7685',
+  // the graph is drawn on a canvas, so it takes its colours from here and not from the style sheet; one set per theme (theme.js)
+  const LIGHT = { surf: '#FFFFFF', plan: '#1B2B48', onPlan: '#FFFFFF', line: '#AEB8C4', ink: '#1B2B48', ink2: '#4A5872', paper: '#F4F6F8', cov: '#0F7B6C', cond: '#A86A12', no: '#B5412E', ev: '#6B7685', sheet: '#3F4B5E',
     nodeCov: '#2F6DB5', nodeCond: '#C2860F', nodeDed: '#7A5AA6', nodeExcl: '#B5412E', nodeExc: '#0F7B6C', nodeNote: '#8A94A3',
     nodeBen: '#2F7FA6', nodeTopic: '#55627A', nodeVehicle: '#334155', nodeEvent: '#0E7490', nodeFactor: '#7C3AED' };
+  const DARK = { surf: '#171E2B', plan: '#DCE4F1', onPlan: '#131A26', line: '#4B586D', ink: '#E4EAF3', ink2: '#B2BCCB', paper: '#10161F', cov: '#45AD99', cond: '#D79A3E', no: '#DE7564', ev: '#8794A7', sheet: '#55637A',
+    nodeCov: '#6FA0DC', nodeCond: '#D79A3E', nodeDed: '#A88BD0', nodeExcl: '#DE7564', nodeExc: '#45AD99', nodeNote: '#8794A7',
+    nodeBen: '#5AA9CE', nodeTopic: '#8C9AB2', nodeVehicle: '#9FB0C8', nodeEvent: '#4FB3C9', nodeFactor: '#A78BFA' };
+  const C = { ...(THEME.dark() ? DARK : LIGHT) };
   const FONT = 'IBM Plex Sans Thai, sans-serif';
   // graph labels shared with the retrieval module (public/js/context.js)
   const { STATUS, KIND } = makeContext.LABELS;
@@ -22,14 +27,16 @@
   const RT = makeRouter(D), SX = makeSearch(D);
   const RL = makeRules(D), CX = makeContext(D, { router: RT, search: SX, rules: RL });
   // what the chat has established so far (car, plan, what happened, facts): fills in follow-up questions
-  const ST = makeSituation(D, RL), CK = makeChecker(D, RL);
+  const ST = makeSituation(D, RL), CK = makeChecker(D, RL), NX = makeNext({ router: RT, situation: ST, context: CX });
+  // short names of the documents, for a citation chip
+  const DOC_SHORT = { T1: 'ประเภท 1', T2: 'ประเภท 2', T3: 'ประเภท 3', T5: '2+/3+', T4: 'ประเภท 4', T4C: 'ประเภท 4 รวม พ.ร.บ.', END: 'เอกสารแนบท้าย 46/2567', EV1: 'EV ประเภท 1', EV2: 'EV ประเภท 2', EV3: 'EV ประเภท 3', CMI: 'พ.ร.บ.' };
   // reverse index: clause -> where it is used in the graph
   const LINKS = CX.LINKS;
   const hitRank = {};
 
   const svgUri = s => 'data:image/svg+xml;utf8,' + encodeURIComponent(s);
-  const ICON_CLAUSE = svgUri('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 32 40"><path d="M2 2h20l8 8v28H2z" fill="#fff" stroke="#6B7685" stroke-width="2" stroke-linejoin="round"/><path d="M22 2v8h8" fill="none" stroke="#6B7685" stroke-width="2" stroke-linejoin="round"/><path d="M7 17h18M7 22h18M7 27h18M7 32h11" stroke="#9AA3AF" stroke-width="2" stroke-linecap="round"/></svg>');
-  const ICON_DOC = svgUri('<svg xmlns="http://www.w3.org/2000/svg" width="46" height="56" viewBox="0 0 46 56"><path d="M2 2h30l12 12v40H2z" fill="#3F4B5E" stroke="#3F4B5E" stroke-width="2" stroke-linejoin="round"/><path d="M32 2v12h12" fill="#6B7685" stroke="#3F4B5E" stroke-width="2" stroke-linejoin="round"/><text x="22" y="38" text-anchor="middle" font-family="Arial,sans-serif" font-size="12" font-weight="700" fill="#fff">PDF</text></svg>');
+  const ICON_CLAUSE = () => svgUri('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 32 40"><path d="M2 2h20l8 8v28H2z" fill="' + C.surf + '" stroke="' + C.ev + '" stroke-width="2" stroke-linejoin="round"/><path d="M22 2v8h8" fill="none" stroke="' + C.ev + '" stroke-width="2" stroke-linejoin="round"/><path d="M7 17h18M7 22h18M7 27h18M7 32h11" stroke="#9AA3AF" stroke-width="2" stroke-linecap="round"/></svg>');
+  const ICON_DOC = () => svgUri('<svg xmlns="http://www.w3.org/2000/svg" width="46" height="56" viewBox="0 0 46 56"><path d="M2 2h30l12 12v40H2z" fill="' + C.sheet + '" stroke="' + C.sheet + '" stroke-width="2" stroke-linejoin="round"/><path d="M32 2v12h12" fill="' + C.ev + '" stroke="' + C.sheet + '" stroke-width="2" stroke-linejoin="round"/><text x="22" y="38" text-anchor="middle" font-family="Arial,sans-serif" font-size="12" font-weight="700" fill="' + C.surf + '">PDF</text></svg>');
 
   const plan = id => D.plans.find(p => p.id === id);
   const cov = id => D.coverages.find(c => c.id === id);
@@ -63,6 +70,12 @@
     alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
     chev: '<path d="m9 18 6-6-6-6"/>',
     chevdown: '<path d="m6 9 6 6 6-6"/>',
+    chevup: '<path d="m18 15-6-6-6 6"/>',
+    chevleft: '<path d="m15 18-6-6 6-6"/>',
+    minus: '<path d="M5 12h14"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    ask: '<path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
     chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
     table: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/>',
     graph: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/>',
@@ -98,7 +111,7 @@
   const planLabel = p => 'ประเภท\n' + p.name.replace('ประเภท ', '');
   const covLabel = c => state.tech ? c.name + '\n' + c.tech : c.name;
   const detailLabel = id => { const d = D.details[id]; return state.tech ? d.tech + '\n' + d.name : d.name; };
-  const clauseLabel = id => (state.tech ? 'Clause ' + id : D.clauses[id].ref) + (hitRank[id] ? '\nค้นเจออันดับ ' + hitRank[id] : '');
+  const clauseLabel = id => (state.tech ? 'Clause ' + id : refOf(id)) + (hitRank[id] ? '\nค้นเจออันดับ ' + hitRank[id] : '');
   const lab = (th, tech) => state.tech ? tech : th;
 
   // ---------- core elements ----------
@@ -111,13 +124,13 @@
   }));
 
   // ---------- style ----------
-  const style = [
+  const makeStyle = () => [
     { selector: 'node', style: { 'font-family': FONT, 'label': 'data(label)', 'text-wrap': 'wrap', 'text-max-width': 150, 'text-valign': 'bottom', 'text-halign': 'center', 'text-margin-y': 7, 'color': C.ink, 'font-size': 15, 'line-height': 1.3,
       'text-background-color': C.paper, 'text-background-opacity': 0.95, 'text-background-padding': 2, 'text-background-shape': 'round-rectangle',
       'border-width': 0, 'z-index-compare': 'manual', 'z-index': 10 } },
-    { selector: 'node.plan', style: { 'shape': 'ellipse', 'width': 78, 'height': 78, 'background-color': C.ink, 'color': '#fff', 'text-valign': 'center', 'text-margin-y': 0, 'font-size': 15, 'font-weight': 600, 'text-background-opacity': 0, 'line-height': 1.15 } },
-    { selector: 'node.plan.other', style: { 'width': 58, 'height': 58, 'background-color': '#fff', 'border-width': 2, 'border-color': C.ink, 'color': C.ink, 'font-size': 12.5 } },
-    { selector: 'node.cov', style: { 'shape': 'ellipse', 'width': 46, 'height': 46, 'background-color': C.nodeCov, 'border-width': 3, 'border-color': '#fff' } },
+    { selector: 'node.plan', style: { 'shape': 'ellipse', 'width': 78, 'height': 78, 'background-color': C.plan, 'color': C.onPlan, 'text-valign': 'center', 'text-margin-y': 0, 'font-size': 15, 'font-weight': 600, 'text-background-opacity': 0, 'line-height': 1.15 } },
+    { selector: 'node.plan.other', style: { 'width': 58, 'height': 58, 'background-color': C.surf, 'border-width': 2, 'border-color': C.ink, 'color': C.ink, 'font-size': 12.5 } },
+    { selector: 'node.cov', style: { 'shape': 'ellipse', 'width': 46, 'height': 46, 'background-color': C.nodeCov, 'border-width': 3, 'border-color': C.surf } },
     { selector: 'node.cov.st-C', style: { 'background-color': C.cov } },
     { selector: 'node.cov.st-K', style: { 'background-color': C.cond } },
     { selector: 'node.cov.st-N', style: { 'background-color': C.no } },
@@ -126,26 +139,26 @@
     { selector: 'node.k-cond', style: { 'shape': 'diamond', 'width': 50, 'height': 50 } },
     { selector: 'node.k-ded', style: { 'shape': 'hexagon', 'width': 46, 'height': 42 } },
     { selector: 'node.k-excl', style: { 'shape': 'octagon' } },
-    { selector: 'node.k-why', style: { 'shape': 'octagon', 'background-color': '#fff', 'border-width': 4, 'border-color': C.nodeExcl } },
+    { selector: 'node.k-why', style: { 'shape': 'octagon', 'background-color': C.surf, 'border-width': 4, 'border-color': C.nodeExcl } },
     { selector: 'node.k-exc', style: { 'shape': 'ellipse', 'width': 38, 'height': 38 } },
     { selector: 'node.k-note', style: { 'shape': 'ellipse', 'width': 36, 'height': 36 } },
     { selector: 'node.k-ben', style: { 'shape': 'round-rectangle', 'width': 46, 'height': 32 } },
     // collapsed group of details of one kind in a crowded coverage cell (click to open/close)
-    { selector: 'node.grp', style: { 'shape': 'round-rectangle', 'width': 58, 'height': 30, 'background-color': 'data(color)', 'border-width': 3, 'border-color': '#fff', 'border-style': 'double', 'font-weight': 600 } },
+    { selector: 'node.grp', style: { 'shape': 'round-rectangle', 'width': 58, 'height': 30, 'background-color': 'data(color)', 'border-width': 3, 'border-color': C.surf, 'border-style': 'double', 'font-weight': 600 } },
     { selector: 'node.grp.open', style: { 'background-opacity': 0.4 } },
     // where the question entered the graph: the car, the event, a factor (who drove, how the car was used ...)
     { selector: 'node.entry', style: { 'shape': 'round-tag', 'width': 52, 'height': 34, 'background-color': 'data(color)', 'font-weight': 600, 'text-max-width': 170 } },
     { selector: 'node.topic', style: { 'shape': 'round-rectangle', 'width': 54, 'height': 38, 'background-color': C.nodeTopic, 'font-weight': 600, 'text-max-width': 190 } },
-    { selector: 'node.clause', style: { 'shape': 'rectangle', 'width': 32, 'height': 40, 'background-opacity': 0, 'background-image': ICON_CLAUSE, 'background-fit': 'contain', 'font-size': 14 } },
-    { selector: 'node.doc', style: { 'shape': 'rectangle', 'width': 46, 'height': 56, 'background-opacity': 0, 'background-image': ICON_DOC, 'background-fit': 'contain', 'font-weight': 500, 'text-max-width': 170 } },
-    { selector: 'node.clause.hit', style: { 'underlay-color': '#C2860F', 'underlay-opacity': 0.28, 'underlay-padding': 10, 'underlay-shape': 'ellipse', 'font-weight': 600 } },
+    { selector: 'node.clause', style: { 'shape': 'rectangle', 'width': 32, 'height': 40, 'background-opacity': 0, 'background-image': ICON_CLAUSE(), 'background-fit': 'contain', 'font-size': 14 } },
+    { selector: 'node.doc', style: { 'shape': 'rectangle', 'width': 46, 'height': 56, 'background-opacity': 0, 'background-image': ICON_DOC(), 'background-fit': 'contain', 'font-weight': 500, 'text-max-width': 170 } },
+    { selector: 'node.clause.hit', style: { 'underlay-color': C.nodeCond, 'underlay-opacity': 0.28, 'underlay-padding': 10, 'underlay-shape': 'ellipse', 'font-weight': 600 } },
     { selector: 'node.dim', style: { 'opacity': 0.3 } },
     { selector: 'node.faded', style: { 'opacity': 0.12 } },
     { selector: 'node.hl, node.sel', style: { 'opacity': 1, 'underlay-color': C.ink, 'underlay-opacity': 0.16, 'underlay-padding': 9, 'underlay-shape': 'ellipse' } },
-    { selector: 'node.clause.hit.hl, node.clause.hit.sel', style: { 'underlay-color': '#C2860F', 'underlay-opacity': 0.35 } },
+    { selector: 'node.clause.hit.hl, node.clause.hit.sel', style: { 'underlay-color': C.nodeCond, 'underlay-opacity': 0.35 } },
 
-    { selector: 'edge', style: { 'curve-style': 'bezier', 'width': 1.2, 'line-color': '#AEB8C4', 'opacity': 0.16, 'target-arrow-shape': 'none', 'arrow-scale': 1.05,
-      'font-family': FONT, 'font-size': 12.5, 'color': C.ink2, 'text-rotation': 'autorotate', 'text-background-color': '#fff', 'text-background-opacity': 0.95, 'text-background-padding': 2, 'text-background-shape': 'round-rectangle',
+    { selector: 'edge', style: { 'curve-style': 'bezier', 'width': 1.2, 'line-color': C.line, 'opacity': 0.16, 'target-arrow-shape': 'none', 'arrow-scale': 1.05,
+      'font-family': FONT, 'font-size': 12.5, 'color': C.ink2, 'text-rotation': 'autorotate', 'text-background-color': C.surf, 'text-background-opacity': 0.95, 'text-background-padding': 2, 'text-background-shape': 'round-rectangle',
       'z-index-compare': 'manual', 'z-index': 2 } },
     { selector: 'edge.grant.on', style: { 'width': 2.6, 'opacity': 1, 'target-arrow-shape': 'triangle', 'label': 'data(lab)', 'z-index': 5 } },
     { selector: 'edge.grant.on.gC', style: { 'line-color': C.cov, 'target-arrow-color': C.cov } },
@@ -155,7 +168,7 @@
     { selector: 'edge.exc', style: { 'width': 1.8, 'opacity': 0.95, 'line-color': C.nodeExc, 'target-arrow-color': C.nodeExc, 'target-arrow-shape': 'triangle', 'label': 'data(lab)', 'z-index': 6 } },
     { selector: 'edge.ev', style: { 'width': 1.6, 'opacity': 0.9, 'line-color': C.ev, 'target-arrow-color': C.ev, 'target-arrow-shape': 'triangle', 'line-style': 'dashed', 'line-dash-pattern': [2, 4], 'label': 'data(lab)', 'z-index': 6 } },
     { selector: 'edge.entry', style: { 'width': 2, 'opacity': 0.95, 'line-color': 'data(color)', 'target-arrow-color': 'data(color)', 'target-arrow-shape': 'triangle', 'label': 'data(lab)', 'z-index': 6 } },
-    { selector: 'edge.part', style: { 'width': 1, 'opacity': 0.55, 'line-color': '#8A94A3', 'target-arrow-shape': 'triangle', 'target-arrow-color': '#8A94A3', 'arrow-scale': 0.8, 'z-index': 4 } },
+    { selector: 'edge.part', style: { 'width': 1, 'opacity': 0.55, 'line-color': C.nodeNote, 'target-arrow-shape': 'triangle', 'target-arrow-color': C.nodeNote, 'arrow-scale': 0.8, 'z-index': 4 } },
     { selector: 'edge.part.techlab', style: { 'label': 'data(lab)' } },
     { selector: 'edge.dim', style: { 'opacity': 0.1, 'label': '' } },
     { selector: 'edge.faded', style: { 'opacity': 0.05, 'label': '' } },
@@ -166,7 +179,7 @@
     { selector: 'edge.faded', style: { 'opacity': 0.03 } },
     { selector: 'node.qpath', style: { 'label': 'data(numlabel)', 'font-weight': 600, 'z-index': 10 } },
     { selector: 'node.qpath.entry', style: { 'color': C.ink } },
-    { selector: 'node.qpath.detail, node.qpath.topic', style: { 'background-color': '#fff', 'border-width': 2.5, 'border-color': C.ink, 'color': C.ink } },
+    { selector: 'node.qpath.detail, node.qpath.topic', style: { 'background-color': C.surf, 'border-width': 2.5, 'border-color': C.ink, 'color': C.ink } },
     { selector: 'node.qpath.clause.hit', style: { 'underlay-opacity': 0 } },
     { selector: 'node.qpath.pend', style: { 'opacity': 0.22 } },
     { selector: 'node.qpath.hl', style: { 'opacity': 1, 'underlay-opacity': 0 } },
@@ -179,9 +192,24 @@
   ];
 
   const cy = cytoscape({
-    container: document.getElementById('cy'), elements: els, style, layout: { name: 'preset' },
+    container: document.getElementById('cy'), elements: els, style: makeStyle(), layout: { name: 'preset' },
     boxSelectionEnabled: false, autounselectify: true, minZoom: 0.25, maxZoom: 2.2
   });
+
+  // another theme: every node colour is swapped for the same colour of the other set
+  const themeSeg = document.querySelectorAll('#themeSeg input');
+  const showTheme = () => themeSeg.forEach(i => { i.checked = i.value === THEME.get(); });
+  addEventListener('themechange', () => {
+    const old = { ...C }, nodeColours = Object.keys(old).filter(k => k.startsWith('node'));
+    const swap = hex => { const k = nodeColours.find(x => old[x] === hex); return k ? C[k] : hex; };
+    Object.assign(C, THEME.dark() ? DARK : LIGHT);
+    Object.keys(KIND_COLOR).forEach(k => { KIND_COLOR[k] = swap(KIND_COLOR[k]); });
+    cy.elements().forEach(e => { if (e.data('color')) e.data('color', swap(e.data('color'))); });
+    cy.style(makeStyle());
+    showTheme();
+  });
+  themeSeg.forEach(i => i.addEventListener('change', () => THEME.set(i.value)));
+  showTheme();
 
   // ---------- layout ----------
   function corePositions() {
@@ -240,6 +268,21 @@
     add.forEach(a => { if (a.group === 'edges') a.data.lab = lab(a.data.th, a.data.tech); });
     cy.add(add);
     return target;
+  }
+
+  // room a node and the label under it take up, estimated from the text (Thai vowels and tone marks add no width)
+  function roomOf(p, label, half) {
+    const lines = String(label).split('\n').map(l => l.replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '').length * 8.6 + 20);
+    const w = Math.max(half, Math.min(170, Math.max(...lines)) / 2), h = lines.reduce((n, x) => n + Math.ceil(x / 170), 0) * 21;
+    return { x1: p.x - w, x2: p.x + w, y1: p.y - half, y2: p.y + half + 8 + h };
+  }
+  const meets = (a, b) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+  // the nearest place to (r, angle) where a node with this label touches none of the taken rooms
+  function freeSpot(r, angle, label, taken) {
+    const tries = [];
+    for (let i = -9; i <= 9; i++) [0, -45, 45, -90, 90].forEach(dr => tries.push([Math.abs(i) * 0.08 * r + Math.abs(dr) + (i < 0 ? 1 : 0), r + dr, angle + i * 0.08]));
+    const spot = tries.sort((a, b) => a[0] - b[0]).find(([, r1, a]) => { const box = roomOf(polar(r1, a), label, 27); return !taken.some(t => meets(box, t)); });
+    return spot ? polar(spot[1], spot[2]) : polar(r, angle);
   }
 
   // returns map id -> target position for drill nodes
@@ -318,19 +361,24 @@
     if (state.question) {
       const q = getQ(state.question), placedE = new Set(), back = covAngle(state.drills[0][1]) + Math.PI;
       let ei = 0;
+      const core = corePositions(), onPath = new Set((q.paths || []).flat().map(x => graphId(String(x))));
+      const taken = [...Object.entries(core).filter(([id]) => onPath.has(id)).map(([id, p]) => roomOf(p, cy.getElementById(id).data('label'), 36)),
+        ...add.filter(a => a.group === 'nodes').map(a => roomOf(target[a.data.id], a.data.label, 25))];
       (q.paths || []).forEach(path => {
         const eid = String(path[0]);
         if (!eid.startsWith('en:') || path.length < 2) return;
         const gid = graphId(eid), next = path[1], tgt = graphId(next), type = ENTRY[eid.split(':')[1]];
         if (!placedE.has(eid)) {
           placedE.add(eid);
-          let pos;
-          if (plan(next)) pos = polar(R_IN + 40, back + (ei - 0.5) * 0.45);
-          else if (cov(next)) pos = polar((R_IN + R1) / 2 + 30, covAngle(next) + 0.42 + 0.2 * ei);
-          else { const t = target[tgt] || { x: 1, y: 0 }; pos = polar((R1 + R2) / 2 + 20, Math.atan2(t.y, t.x) + 0.3 + 0.12 * ei); }
+          let r, a;
+          if (plan(next)) { r = R_IN + 40; a = back + (ei - 0.5) * 0.45; }
+          else if (cov(next)) { r = (R_IN + R1) / 2 + 30; a = covAngle(next) + 0.42 + 0.2 * ei; }
+          else { const t = target[tgt] || { x: 1, y: 0 }; r = (R1 + R2) / 2 + 20; a = Math.atan2(t.y, t.x) + 0.3 + 0.12 * ei; }
+          const label = nodeName(eid), pos = freeSpot(r, a, label, taken);
           ei++;
           target[gid] = pos;
-          add.push({ group: 'nodes', data: { id: gid, label: nodeName(eid), color: type.color }, position: pos, classes: 'entry' });
+          taken.push(roomOf(pos, label, 27));
+          add.push({ group: 'nodes', data: { id: gid, label, color: type.color }, position: pos, classes: 'entry' });
         }
         add.push({ group: 'edges', data: { id: 'en-' + gid + '-' + tgt, source: gid, target: tgt, color: type.color, th: type.th, tech: type.tech }, classes: 'entry' });
       });
@@ -376,9 +424,15 @@
     const bb = eles.boundingBox({ includeLabels: true, includeOverlays: false });
     // a phone has no width to spare for a margin
     const W = cy.width(), Hh = cy.height(), pad = W < 600 ? 24 : 70;
-    let z = Math.min((W - 2 * pad) / Math.max(bb.w, 1), (Hh - 2 * pad) / Math.max(bb.h, 1), maxZ || 1.2);
-    z = Math.max(z, cy.minZoom());
-    const pan = { x: W / 2 - z * (bb.x1 + bb.w / 2), y: Hh / 2 - z * (bb.y1 + bb.h / 2) };
+    const into = h => {   // h = height of the part of the view to use, from the top
+      const z = Math.max(cy.minZoom(), Math.min((W - 2 * pad) / Math.max(bb.w, 1), (h - 2 * pad) / Math.max(bb.h, 1), maxZ || 1.2));
+      return { z, pan: { x: W / 2 - z * (bb.x1 + bb.w / 2), y: h / 2 - z * (bb.y1 + bb.h / 2) } };
+    };
+    let { z, pan } = into(Hh);
+    // the note at the bottom left explains the route: keep the route clear of it
+    const note = document.getElementById('traceKey'), top = note.offsetTop, right = note.offsetLeft + note.offsetWidth;
+    if (note.offsetHeight && top > 260 && eles.nodes().some(n => { const b = n.boundingBox({ includeLabels: true, includeOverlays: false }); return b.x1 * z + pan.x < right && b.y2 * z + pan.y > top; }))
+      ({ z, pan } = into(top + pad / 2));
     cy.stop(true, false);
     if (animate && !reduceMotion) cy.animate({ zoom: z, pan }, { duration: 380, easing: 'ease-out-cubic' });
     else { cy.zoom(z); cy.pan(pan); }
@@ -457,7 +511,7 @@
     return n ? n.name : x;
   };
   const graphId = id => String(id).startsWith('en:') ? 'en_' + id.slice(3).replace(':', '_') : plan(id) ? id : cov(id) ? 'cv_' + id : D.details[id] ? 'd_' + id : 'k_' + id;
-  const nodeName = id => String(id).startsWith('en:') ? entryName(id) : plan(id) ? plan(id).name : cov(id) ? cov(id).name : D.details[id] ? D.details[id].name : D.clauses[id].ref;
+  const nodeName = id => String(id).startsWith('en:') ? entryName(id) : plan(id) ? plan(id).name : cov(id) ? cov(id).name : D.details[id] ? D.details[id].name : refOf(id);
   const stepMark = n => n <= 20 ? String.fromCharCode(0x245F + n) : '(' + n + ')';
   function pathOrder(paths) {
     const order = new Map();
@@ -531,26 +585,54 @@
     });
     return out + esc(text.slice(pos, to));
   }
+  // "เกินกว่า 3 ปี แต่ไม่เกิน 4 ปี | 70" is a row of a table in the policy: shown as one, with the row the answer used marked
+  function rich(text, hl, nums = []) {
+    const cells = l => l.split('|').map(x => x.trim()).filter(Boolean);
+    const isUsed = r => r.length > 1 && nums.includes(r[r.length - 1]);
+    const lines = text.split('\n').map(l => ({ l, r: cells(l) })), used = lines.some(x => isUsed(x.r));
+    const blocks = [];   // runs of table rows and runs of plain lines
+    lines.forEach(x => { const table = x.r.length > 1, last = blocks[blocks.length - 1];
+      if (last && last.table === table) last.lines.push(x); else blocks.push({ table, lines: [x] }); });
+    return blocks.map(b => b.table
+      ? '<table class="qt"><tbody>' + b.lines.map(({ r }) => `<tr${isUsed(r) ? ' class="on"' : ''}>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('') + '</tbody></table>'
+      : markText(b.lines.map(x => x.l).join('\n'), used ? [] : hl)).join('');
+  }
+  // Thai has no space between words: move a cut to where a word ends. dir 1 = forward, -1 = back
+  const thaiWords = window.Intl && Intl.Segmenter ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
+  function wordEdge(t, i, dir) {
+    if (i <= 0 || i >= t.length) return i;
+    const from = Math.max(0, i - 40), part = t.slice(from, i + 40);
+    const starts = thaiWords ? [...thaiWords.segment(part)].map(x => x.index) : [...part.matchAll(/ /g)].map(m => m.index + 1);
+    const ok = starts.map(x => from + x).filter(x => dir > 0 ? x >= i : x <= i);
+    return ok.length ? (dir > 0 ? ok[0] : ok[ok.length - 1]) : i;
+  }
   function snippet(c) {
     const t = c.text, ph = (c.hl || [])[0];
     let at = 0;
     if (ph) { const m = new RegExp(ph.replace(/\s+/g, '').split('').map(escRe).join('\\s*')).exec(t); if (m) at = m.index; }
-    const from = Math.max(0, at - 120), to = Math.min(t.length, at + 260);
+    const from = wordEdge(t, Math.max(0, at - 120), 1), to = wordEdge(t, Math.min(t.length, at + 260), -1);
     return (from > 0 ? '…' : '') + markText(t, c.hl, from, to) + (to < t.length ? '…' : '');
   }
   const PARTS = {};
   Object.keys(D.clauses).forEach(k => { const m = /^(.*)_p(\d+)$/.exec(k); if (m) (PARTS[m[1]] = PARTS[m[1]] || [])[m[2] - 1] = k; });
   const baseOf = k => k.replace(/_p\d+$/, ''), partsOf = k => PARTS[baseOf(k)] || [k];
   const refOf = k => D.clauses[k].ref.replace(/\s*\(ส่วนที่ \d+\/\d+\)/, '');
+  const shortRef = k => refOf(k).replace(/หมวดที่ /g, 'หมวด ');
+  // documents added later (laws, registrar orders) bring their own label in sources.json "short"
+  const docShort = doc => DOC_SHORT[doc] || D.docs[doc].short || doc;
+  // the original PDF page behind a clause (pdfview.js); the clauses to switch between name their document when there are several
+  const PV = makePdfView(D, PLACES, { esc, partsOf,
+    icons: { left: icon('chevleft', 18), right: icon('chev', 15), up: icon('chevup', 18), down: icon('chevdown', 18), minus: icon('minus', 18), plus: icon('plus', 18), ext: icon('external'), x: icon('x', 18) },
+    label: (k, all) => (new Set(all.map(x => D.clauses[x].doc)).size > 1 ? docShort(D.clauses[k].doc) + ' · ' : '') + shortRef(k) });
   function citeCard(k, full) {
     const c = D.clauses[k], doc = D.docs[c.doc];
     return `<div class="cite">
-      <div class="cite-src"><b>${esc(doc.title)}</b><span>${esc(c.ref)}, หน้า ${esc(c.page)}</span></div>
-      ${full ? `<blockquote class="full">${markText(c.text, c.hl)}</blockquote>` : `<blockquote>${snippet(c)}</blockquote>`}
+      <div class="cite-src"><b>${esc(doc.title)}</b><span>${esc(refOf(k))}, หน้า ${esc(c.page)}</span></div>
+      ${full ? `<blockquote class="full">${rich(c.text, c.hl)}</blockquote>` : `<blockquote>${snippet(c)}</blockquote>`}
       ${c.plain ? `<p class="plain">${esc(c.plain)}</p>` : ''}
       <div class="tech">Clause ${esc(k)}, doc ${esc(c.doc)}, ${c.text.length} ตัวอักษร</div>
       ${full ? '' : `<button type="button" class="linkbtn" data-clause="${k}">อ่านข้อนี้ทั้งข้อ</button>`}
-      <span class="file">${esc(doc.file)}</span>
+      ${full ? '' : PV.row(k)}
     </div>`;
   }
   function crumbs() {
@@ -562,7 +644,7 @@
     if (state.focus && state.focus.type === 'detail') parts.push(`<button data-go="detail">${esc(D.details[state.focus.id].name)}</button>`);
     if (state.focus && state.focus.type === 'clause') {
       if (state.focus.from) parts.push(`<button data-go="from">${esc(D.details[state.focus.from].name)}</button>`);
-      parts.push(`<span>${esc(D.clauses[state.focus.id].ref)}</span>`);
+      parts.push(`<span>${esc(refOf(state.focus.id))}</span>`);
     }
     return parts.length > 1 ? `<nav class="crumbs" aria-label="ตำแหน่งปัจจุบัน">${parts.join('<span class="sep">/</span>')}</nav>` : '';
   }
@@ -676,8 +758,9 @@
   function clausePanel(k) {
     const c = D.clauses[k];
     return `${crumbs()}
-      <h3>${esc(c.ref)}</h3>
+      <h3>${esc(refOf(k))}</h3>
       <p class="meta">${esc(D.docs[c.doc].title)}${D.docs[c.doc].issuer ? ' · ' + esc(D.docs[c.doc].issuer) : ''}</p>
+      ${PV.row(k)}
       ${citeCard(k, true)}
       ${linksHtml(k)}
       <div class="note">ข้อความดึงอัตโนมัติจาก PDF ก่อนใช้งานจริงควรตรวจทานกับต้นฉบับ</div>`;
@@ -695,7 +778,7 @@
       if (plan(id)) return ['แผนประกัน', plan(id).name];
       if (cov(id)) return ['ความคุ้มครอง', cov(id).name];
       if (D.details[id]) return [KIND[D.details[id].kind], D.details[id].name];
-      return ['ข้อในกรมธรรม์', D.clauses[id].ref];
+      return ['ข้อในกรมธรรม์', refOf(id)];
     };
     return `<h3>${esc(q.label)}</h3>
       <span class="pill ${esc(q.verdict)}">${esc(q.verdictLabel)}</span>
@@ -716,7 +799,7 @@
     else if (state.topic && !state.drills.length) html = topicPanel(state.topic.plan, state.topic.id);
     else if (state.drills.length === 1) html = grantPanel(state.drills[0][0], state.drills[0][1]);
     else html = planPanel(state.plans[0]);
-    ctx.innerHTML = html;
+    ctx.innerHTML = html; PV.thumbs(ctx);
     bindCrumbs();
     syncMatrix();
   }
@@ -931,7 +1014,8 @@
   D.questions.forEach(q => {
     const b = document.createElement('button');
     b.className = 'q'; b.type = 'button'; b.dataset.q = q.id;
-    b.innerHTML = `<span>${esc(q.label)}</span>${icon('chev')}`;
+    const k = q.cite[0];
+    b.innerHTML = `<span>${esc(q.label)}<small>${esc(docShort(D.clauses[k].doc))} · ${esc(shortRef(k))}</small></span>${icon('chev')}`;
     b.addEventListener('click', () => presetAnswer(q));
     qsEl.appendChild(b);
   });
@@ -968,7 +1052,7 @@
     const items = list.map(x => { const [s, v] = statusOf(x); return { t: plan(x.p).name + ' / ' + ST.covName(x.c), s, v }; });
     const table = PR.asTable(list) ? { covs: cs.map(ST.covName),
       rows: ps.map(p => [plan(p).name, cs.map(c => { const x = list.find(y => y.p === p && y.c === c); return x ? statusOf(x) : null; })]) } : null;
-    return { cap: carry && Object.keys(carry.facts).length ? 'ผลตามเหตุการณ์ที่เล่า' : 'สถานะทั่วไปของแผน', items, table, carried: carry ? carry.carried : [] };
+    return { cap: list.some(x => x.out) ? 'ผลตามเหตุการณ์ที่เล่า' : 'สถานะทั่วไปของแผน', items, table, carried: carry ? carry.carried : [] };
   }
   const statusCls = s => /^[CKNU]$/.test(s) ? s : '';   // may come from a saved chat
   const pillHtml = f => `<span class="pill ${statusCls(f.s)}">${esc(f.t)}: ${esc(f.v || STATUS[f.s])}</span>`;
@@ -1068,13 +1152,11 @@
   }
   let allowedNow = null, chipDoc = false;
   // when an answer cites several policies, the same ref (e.g. หมวดที่ 1 ข้อ 7.1) exists in each, so prefix the plan
-  const DOC_SHORT = { T1: 'ประเภท 1', T2: 'ประเภท 2', T3: 'ประเภท 3', T5: '2+/3+', T4: 'ประเภท 4', T4C: 'ประเภท 4 รวม พ.ร.บ.', END: 'เอกสารแนบท้าย 46/2567', EV1: 'EV ประเภท 1', EV2: 'EV ประเภท 2', EV3: 'EV ประเภท 3', CMI: 'พ.ร.บ.' };
-  // documents added later (laws, registrar orders) bring their own label in sources.json "short"
-  const chipLabel = id => { const c = D.clauses[id]; return (chipDoc && !c.ref.startsWith('เอกสารแนบท้าย') ? (DOC_SHORT[c.doc] || D.docs[c.doc].short || c.doc) + ' · ' : '') + refOf(id).replace(/หมวดที่ /g, 'หมวด '); };
+  const chipLabel = id => { const c = D.clauses[id]; return (chipDoc && !c.ref.startsWith('เอกสารแนบท้าย') ? docShort(c.doc) + ' · ' : '') + shortRef(id); };
   const BAD_CITE = `<span class="cchip bad" data-tip="อ้างถึงข้อที่ไม่อยู่ในข้อมูลที่ระบบค้นมา จึงเปิดต้นฉบับให้ไม่ได้">${icon('alert', 13)}ยืนยันแหล่งที่มาไม่ได้</span>`;
   function inline(s) {
     // (a citation still being streamed, "[[ev1_s4", is held back until it is complete)
-    return esc(s)
+    return esc(s).replace(/กรมธรรม์/g, '<span class="nb">$&</span>')
       .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
       .replace(/`([^`\n]+)`/g, '<code>$1</code>')
       .replace(/\[\[\s*([a-z0-9_]+)\s*\]\]/gi, (all, id) => citable(id, allowedNow)
@@ -1175,13 +1257,37 @@
     const ls = (LINKS[k] || []).filter(l => l.cov), about = S || { plans: [], covs: [] };
     return ls.find(l => about.plans.includes(l.plan) && about.covs.includes(l.cov)) || ls.find(l => about.covs.includes(l.cov)) || ls[0];
   };
-  let srcFrom = null, srcSit = null;
-  function srcRow(b, cited, open) {
+  let srcFrom = null, srcSit = null, srcMsg = null;
+  const chipsIn = msg => [...msg.querySelectorAll('.cchip[data-cite]')];
+  // the amounts an answer gives, to mark the row of a table they come from
+  const numsOf = msg => msg ? [...msg.textContent.matchAll(/(\d[\d,]*)\s*(?:%|บาท)/g)].map(m => m[1]) : [];
+  function chipOn(chip) {
+    document.querySelectorAll('.cchip.on').forEach(x => x.classList.remove('on'));
+    if (chip) chip.classList.add('on');
+  }
+  // the original page opens beside what is being checked: in the source panel next to the chat, or over the matrix or graph
+  const inSrcPanel = () => PV.open && document.body.classList.contains('pdf-src');
+  function openPdf(btn) {
+    const k = btn.dataset.pdf, fromSrc = srcPanel.contains(btn), body = document.body.classList;
+    const last = [...msgsEl.querySelectorAll('.m-ai .ans')].filter(a => chipsIn(a).length).pop();
+    const msg = fromSrc ? srcMsg : last && chipsIn(last).some(x => x.dataset.cite === k) ? last : null;
+    const ids = msg ? [...new Map(chipsIn(msg).map(x => [baseOf(x.dataset.cite), x.dataset.cite])).values()] : [];
+    const beside = fromSrc && !isMobile() && isWide(), hadRail = body.contains('hist-rail');
+    body.toggle('pdf-src', beside);
+    if (beside) body.add('hist-rail');   // the chat list folds to make room
+    PV.openAt(k, { host: isMobile() ? document.body : beside ? srcPanel : document.querySelector('.work'), modal: isMobile(), back: beside,
+      ids, nums: numsOf(msg), opener: btn,
+      shown: x => { if (!fromSrc || !srcMsg) return; const all = chipsIn(srcMsg), c = all.find(y => y.dataset.cite === x) || all.find(y => baseOf(y.dataset.cite) === baseOf(x)); if (c) chipOn(c); },
+      closed: () => { body.remove('pdf-src'); if (beside && !hadRail) body.remove('hist-rail'); } });
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-pdf]'); if (b) openPdf(b); });
+  ['tabAsk', 'tabMatrix', 'tabGraph', 'srcClose'].forEach(id => document.getElementById(id).addEventListener('click', () => PV.close()));
+  function srcRow(b, cited, open, nums) {
     const k = cited[0], c = D.clauses[k], all = partsOf(k), rest = all.length - cited.length;
     const pages = [...new Set(cited.map(x => D.clauses[x].page))].join(', ');
-    const quote = (x, cls) => `<blockquote class="${cls}">${markText(D.clauses[x].text, D.clauses[x].hl)}</blockquote>`;
+    const quote = (x, cls) => `<blockquote class="${cls}">${rich(D.clauses[x].text, D.clauses[x].hl, nums)}</blockquote>`;
     return `<li class="sx"><button type="button" class="sx-h" aria-expanded="${open}" aria-controls="sx-${b}"><span class="sx-t"><b>${esc(refOf(k))}</b><span>${esc(D.docs[c.doc].title)} · หน้า ${esc(pages)}</span></span>${ICON.chev}</button>`
-      + `<div class="sx-b" id="sx-${b}"${open ? '' : ' hidden'}><div class="sx-q">${all.map(x => cited.includes(x) ? quote(x, 'cited') : quote(x, 'more')).join('')}</div>`
+      + `<div class="sx-b" id="sx-${b}"${open ? '' : ' hidden'}>${PV.row(k)}<div class="sx-q">${all.map(x => cited.includes(x) ? quote(x, 'cited') : quote(x, 'more')).join('')}</div>`
       + (rest ? `<button type="button" class="linkbtn sx-more" aria-expanded="false">อ่านทั้งข้อ มีอีก ${rest} ส่วนที่คำตอบไม่ได้อ้าง</button>` : '')
       + cited.filter(x => D.clauses[x].plain).map(x => `<p class="sx-p"><b>สรุป</b> ${esc(D.clauses[x].plain)}</p>`).join('')
       + (inGraph(k) ? `<button type="button" class="linkbtn sx-graph" data-k="${k}">ดูในแผนที่ความรู้</button>` : '')
@@ -1190,18 +1296,18 @@
   // btn: the citation (or a row of the search steps) whose clause opens first; from: what gets the focus back
   function openSource(btn, from, viaKeyboard) {
     const k = btn.dataset.cite, msg = btn.closest('.ans');
-    const ids = msg ? [...new Set([...msg.querySelectorAll('.cchip[data-cite]')].map(x => x.dataset.cite))] : [k];
+    const ids = msg ? [...new Set(chipsIn(msg).map(x => x.dataset.cite))] : [k];
     const groups = new Map(); ids.forEach(id => { const b = baseOf(id); groups.set(b, [...(groups.get(b) || []), id]); });
     hidePeek(); hideTip();
     srcFrom = from || btn; srcSit = (btn.closest('.m-ai') || {})._sit;
     srcTitle.textContent = groups.size > 1 ? 'แหล่งที่มา ' + groups.size + ' ข้อ' : 'แหล่งที่มา';
-    srcList.innerHTML = [...groups].map(([b, cited]) => srcRow(b, cited, b === baseOf(k))).join('');
-    document.querySelectorAll('.cchip.on').forEach(x => x.classList.remove('on'));
-    if (btn.classList.contains('cchip')) btn.classList.add('on');
+    srcList.innerHTML = [...groups].map(([b, cited]) => srcRow(b, cited, b === baseOf(k), numsOf(msg))).join('');
+    PV.thumbs(srcList); srcMsg = msg;
+    chipOn(btn.classList.contains('cchip') ? btn : null);
     if (srcPanel.hidden) {
       // in split view the panel takes the place of the history panel, which comes back afterwards
       if (!isWide()) closeHist(false, true);
-      srcPanel.hidden = false; srcScrim.hidden = !isMobile();
+      srcPanel.hidden = false; srcScrim.hidden = !isMobile(); behind(srcPanel, isMobile());
       document.body.classList.add('src-open');
     }
     btn.scrollIntoView({ block: 'nearest' });   // the thread may have become narrower
@@ -1209,16 +1315,32 @@
     row.closest('.sx').scrollIntoView({ block: 'nearest' });
     if (viaKeyboard) row.focus({ preventScroll: true });
   }
+  // a sheet over the page: what lies behind it cannot be reached with Tab or read out until it closes
+  let setAside = [];
+  function behind(sheet, on) {
+    setAside.forEach(x => { x.inert = false; }); setAside = [];
+    if (!on) return;
+    for (let e = sheet; e !== document.body; e = e.parentElement) {
+      setAside.push(...[...e.parentElement.children].filter(x => x !== e && x !== srcScrim && !x.inert && !/^(SCRIPT|STYLE)$/.test(x.tagName) && !x.matches('[role=status],.tip')));
+    }
+    setAside.forEach(x => { x.inert = true; });
+  }
   function closeSource(refocus) {
     if (srcPanel.hidden) return;
-    srcPanel.hidden = true; srcScrim.hidden = true;
+    if (inSrcPanel()) PV.close({ keepFocus: true });   // the page sits inside this panel
+    srcPanel.hidden = true; srcScrim.hidden = true; behind(srcPanel, false);
     document.body.classList.remove('src-open');
     document.querySelectorAll('.cchip.on').forEach(x => x.classList.remove('on'));
     if (uiPrefs.hist && !isMobile() && !isWide()) openHist(false, true);
     if (refocus && srcFrom && srcFrom.isConnected) srcFrom.focus({ preventScroll: true });
     srcFrom = null;
   }
-  msgsEl.addEventListener('click', e => { const b = e.target.closest('[data-cite]'); if (b) openSource(b, null, e.detail === 0); });
+  msgsEl.addEventListener('click', e => {
+    const b = e.target.closest('[data-cite]');
+    if (!b) return;
+    // the page is already open beside this answer: turn it to the clause
+    if (inSrcPanel() && srcMsg && srcMsg.contains(b)) { hidePeek(); hideTip(); PV.show(b.dataset.cite); } else openSource(b, null, e.detail === 0);
+  });
   srcList.addEventListener('click', e => {
     const h = e.target.closest('.sx-h'), more = e.target.closest('.sx-more'), g = e.target.closest('.sx-graph');
     if (h) { const open = h.getAttribute('aria-expanded') !== 'true'; h.setAttribute('aria-expanded', String(open)); h.nextElementSibling.hidden = !open; }
@@ -1422,25 +1544,12 @@
     m.foot.before(box);
   }
 
-  // ---------- next steps under the latest answer: plainer words, and follow-ups the graph can really answer ----------
-  const SIMPLER = 'อธิบายให้ง่ายขึ้น';
-  // said = the question and the answer: what they already cover is not suggested again
-  function nextOf(carry, said) {
-    const out = [[SIMPLER, SIMPLER]], R = carry && carry.R;
-    if (!R || R.plans.length !== 1 || !R.covs.length) return out;
-    const [p] = R.plans, [c] = R.covs, g = D.grants[p][c];
-    const other = (p.startsWith('ev') ? ['ev1', 'ev2', 'ev3'] : ['p1', 'p2p', 'p3p', 'p2', 'p3']).find(x => x !== p && D.grants[x][c].s !== g.s);
-    const named = other && (/^[A-Z]/.test(plan(other).name) ? ' ' : '') + plan(other).name;
-    if (other) out.push(['ถ้าเป็น' + named + ' ล่ะ', 'แล้วถ้าเป็น' + named + ' ล่ะ']);
-    const ruled = (walk.cells.get(p + '|' + c) || {}).out, paid = g.s !== 'N' && ruled !== 'excluded' && ruled !== 'not_covered';
-    if (paid && !/ส่วนแรก/.test(said) && g.details.some(d => D.details[d].kind === 'ded')) out.push(['ต้องจ่ายส่วนแรกเองไหม', 'ต้องจ่ายค่าเสียหายส่วนแรกเองไหม']);
-    else if (paid && R.events.length && topic('claim') && !/แจ้งเคลม/.test(said)) out.push(['ต้องแจ้งเคลมอย่างไร', 'ต้องแจ้งเคลมอย่างไร']);
-    return out;
-  }
+  // ---------- follow-up questions under the latest answer: written by Claude (prompt.js NEXT), chosen by next.js ----------
   function drawNext(m, next) {
+    const qs = next.map(x => Array.isArray(x) ? x : [x, x]);   // chats saved before next.js hold [label, question]
     const box = document.createElement('div'); box.className = 'next'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'ถามต่อ');
-    box.innerHTML = next.map(([l], i) => `<button type="button" class="chip" data-n="${i}">${esc(l)}</button>`).join('');
-    box.addEventListener('click', e => { const b = e.target.closest('.chip'); if (b && !busy && sample) ask(next[+b.dataset.n][1]); });
+    box.innerHTML = qs.map(([l], i) => `<button type="button" class="chip" data-n="${i}">${icon('ask')}<span>${esc(l)}</span></button>`).join('');
+    box.addEventListener('click', e => { const b = e.target.closest('.chip'); if (b && !busy && sample) ask(qs[+b.dataset.n][1]); });
     m.body.appendChild(box);
   }
 
@@ -2173,16 +2282,21 @@
   // builds the preset exchange in the thread; used for a fresh click and for restoring history
   function presetTurn(q, pos) {
     const userEl = userMsg(q.label, pos);
-    const fx = { cap: 'สถานะทั่วไปของแผน', items: q.grants.map(([p, c]) => ({ t: plan(p).name + ' / ' + ST.covName(c), s: D.grants[p][c].s, v: STATUS[D.grants[p][c].s] })), table: null, carried: [] };
+    // one plan and one coverage: the status is that of the case asked about, not the plan's in general
+    const one = q.grants.length === 1, asked = { plans: [...new Set(q.grants.map(g => g[0]))], covs: [...new Set(q.grants.map(g => g[1]))] };
+    const fx = { cap: one ? '' : 'สถานะทั่วไปของแผน', table: null, carried: [], items: q.grants.map(([p, c]) => ({ t: plan(p).name + ' / ' + ST.covName(c),
+      ...(one ? { s: q.verdict, v: q.verdictLabel } : { s: D.grants[p][c].s, v: STATUS[D.grants[p][c].s] }) })) };
     const r = bm25(q.label, { docs: [...new Set(q.grants.map(g => plan(g[0]).doc))], top: 3 });
     markHits(r.hits);
     const m = aiMsg({ note: 'คำตอบที่เตรียมไว้ ไม่ได้ใช้ AI' });
     m.traceIn.innerHTML = `<div class="stage">ขั้นที่ 1 ค้นข้อความ</div>${hitsHtml(r)}<div class="stage">ขั้นที่ 2 เดินในกราฟจากแผนและเรื่องที่ถาม</div>${pathListHtml(q.paths)}`;
     drawFacts(m, fx);
-    if (q.textOnly) m.ans.insertAdjacentHTML('afterend', `<div class="textonly"><b>ถ้าใช้แค่การค้นข้อความ</b>${esc(q.textOnly)}</div>`);
+    if (q.textOnly) m.traceIn.insertAdjacentHTML('beforeend', `<div class="stage">ถ้าใช้แค่การค้นข้อความ</div><p class="textonly">${esc(q.textOnly)}</p>`);
     const txt = presetText(q), allowed = new Set(q.cite);
     renderAnswer(m.ans, txt, allowed);
-    finishTrace(m); finishAnswer(m, txt, allowed, { sit: { plans: q.grants.map(g => g[0]), covs: q.grants.map(g => g[1]) } }); bindActs(m, null, () => runQuestion(q));
+    finishTrace(m);
+    finishAnswer(m, txt, allowed, { sit: asked, next: NX.pick(q.next, { ...ST.empty(), ...asked, q: q.label }, [q.label]) });
+    bindActs(m, null, () => runQuestion(q));
     return { userEl, m, txt };
   }
   const presetText = q => q.answer + ' ' + q.cite.map(k => '[[' + k + ']]').join(' ') + (q.contrast ? '\n\n' + q.contrast : '');
@@ -2221,6 +2335,7 @@
     not_declared: 'หน้านี้ยังไม่ได้เปิดสิทธิ์ใช้ Claude',
     refused: 'Claude ไม่ตอบคำถามนี้ ลองถามใหม่ด้วยคำอื่น',
     cancelled: 'หยุดการตอบแล้ว',
+    empty: 'Claude ส่งคำตอบว่างกลับมา จึงยังไม่มีคำตอบสำหรับคำถามนี้ ลองใหม่อีกครั้ง',
     auth_error: 'เซิร์ฟเวอร์ยังไม่มี API key ที่ใช้ได้ ตั้งค่า ANTHROPIC_API_KEY ในไฟล์ .env แล้วรัน npm start ใหม่',
     connection_error: 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจว่ายังรัน npm start อยู่',
     bad_request: 'คำขอไม่ถูกต้อง ดูรายละเอียดในหน้าต่างที่รันเซิร์ฟเวอร์'
@@ -2292,13 +2407,16 @@
       const opts = { signal: ac.signal, cache: false, modelTier: 'default', model: curModel || undefined, onText: ({ text: t }) => {
         // the trace folds away as soon as the answer starts, like a finished thought
         if (!started && t && !/^Thinking/i.test(t)) { started = true; finishTrace(m); announce('กำลังตอบ'); }
-        latest = PR.tidy(t); if (!paintT) paintT = setTimeout(paint, 80);
+        latest = PR.tidy(PR.cutNext(t, true)); if (!paintT) paintT = setTimeout(paint, 80);
       } };
       if (agentic) opts.tools = TOOLS;
       const res = await sample(msgs, opts);
       stopPaint();
       if (gen !== chatGen) return;
-      res.text = PR.tidy(res.text);
+      const raw = res.text;   // with the line of follow-up questions, which is not part of the answer
+      res.text = PR.tidy(PR.cutNext(raw));
+      // a status pill with no words under it reads like an answer
+      if (!res.text.trim()) throw Object.assign(new Error('empty answer'), { code: 'empty' });
       renderAnswer(ans, res.text);
       const says = role => history.filter(h => h.role === role).map(h => h.content);
       const q = carry ? { plans: carry.R.plans, covs: carry.R.covs, facts: carry.facts } : { plans: sit.plans, covs: sit.covs, facts: sit.facts };
@@ -2321,7 +2439,7 @@
       bindActs(m, again, pathQ ? () => { chatTrace = pathQ; traceSeq++; runQuestion(pathQ); } : null);
       finishTrace(m);
       const fx = followUp ? { cap: '', items: [], table: null, carried: [] } : factsOf(carry), asks = carry ? asksOf(carry.unsure) : [];
-      const next = asks.length || followUp ? [] : nextOf(carry, text + ' ' + res.text);
+      const next = asks.length ? [] : NX.pick(PR.nextLines(raw), carry ? carry.next : sit, says('user'));
       const allowed = new Set([...walk.allowed, ...cited]), about = carry ? carry.next : sit;
       if (agentic) drawFacts(m, fx);
       const n = finishAnswer(m, res.text, allowed, { fx, asks, next, sit: about });

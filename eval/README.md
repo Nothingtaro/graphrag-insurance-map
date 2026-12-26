@@ -14,6 +14,8 @@ node eval/eval_reworded.mjs --strict       # the gold questions in other words; 
 node eval/eval_rules.mjs --strict          # M3: rule evaluator on fact scenarios
 node eval/eval_followup.mjs --strict       # follow-up questions: what carries over from earlier turns
 node eval/eval_check.mjs --strict          # answer checker on real answers, and on copies broken on purpose
+node eval/eval_next.mjs --strict           # suggested follow-up questions: which are shown and which are dropped
+node eval/eval_places.mjs --strict         # outlines on the PDF pages: they fit the clause and belong to the current files
 node eval/eval_answer.mjs --strict         # gold answers for whole-answer grading: the set and its grader
 node eval/eval_answer.mjs --run --dry      # what the paid run would send, without calling Claude
 node --env-file=.env eval/eval_answer.mjs --run   # PAID: Claude answers all 49, then grading, written to out/eval/eval_answer.md
@@ -33,12 +35,14 @@ The questions and expected results are in `cases/`. The scripts that read them:
 | `cases/followup.json`, `eval_followup.mjs` | Short conversations, and the plan, coverage, topic and facts the last message should be answered with (`public/js/situation.js`). Written together with the code, so a regression test rather than a benchmark |
 | `cases/check.json`, `eval_check.mjs` | Answers Claude wrote, with what a reader found wrong in them. The page's `check.js` should flag that and nothing else |
 | `cases/answers.json`, `eval_answer.mjs` | 49 questions with a gold answer written from the policy text, the points an answer must contain and the clauses it must cite. The script checks that every gold answer passes its own grading, that broken copies do not, and lists where the gold and the page's rules disagree. Every gold carries its sources: `official` (order and PDF page), `refs` (other sources where the wording alone does not settle it) and `strength`. `--run` asks Claude for real with the message the page sends and keeps the raw answers in `out/answers/`; `--grade <file>` grades them again for free. Node and Chrome split Thai words slightly differently, so BM25 scores differ in the decimals and 3 of the 49 questions get one to four other low-ranked clauses than in the browser |
+| `eval_next.mjs` | Suggested follow-up questions: reading the last line Claude writes, also while it is still arriving, and dropping repeats and questions the data cannot answer (`public/js/next.js`) |
+| `eval_places.mjs` | Outlines on the PDF pages (`public/js/places.js`): inside the page, no overlaps, made from the current `data.js` and PDFs, and a list of cited clauses without one |
 | `lint_graph.mjs` | E1: semantic checks of the graph that reference checks cannot catch (contradictions, wording drift, ambiguous synonyms) |
 | `check_bm25.mjs` | Runs the page's BM25 (`public/js/search.js`) on the example questions, to check the "text search only" comparisons |
-| `chat_replay.mjs` | Plays a conversation through the page's own code without a browser; shared by `eval_followup.mjs`, `eval_check.mjs` and `eval_answer.mjs` |
+| `chat_replay.mjs` | Plays a conversation through the page's own code without a browser; shared by `eval_followup.mjs`, `eval_check.mjs`, `eval_next.mjs` and `eval_answer.mjs` |
 | `semantic_search.mjs` | Experiment, not used by the app: does adding hits by meaning (bge-m3) bring more answering clauses to Claude, and does the model name the right event? Needs `models/Xenova/bge-m3/` and transformers.js, see the top of the file |
 | `dense_ablation.mjs` | A2, the earlier experiment: which embedding model, and rank merging (RRF) against BM25 |
-| `eval_server.mjs` | Starts `server.mjs` on a free port with a dummy key, a stand-in for the API and temporary logs, then sends hostile requests: foreign pages and host names, broken URLs, oversized and malformed bodies, log fields with markup. Checks that they are refused, the server stays up, and the reports in `tools/` survive a damaged log |
+| `eval_server.mjs` | Starts `server.mjs` on a free port with a dummy key, a stand-in for the API and temporary logs, then sends hostile requests: foreign pages and host names, broken URLs, oversized and malformed bodies, log fields with markup, and paths that try to reach files other than the listed PDFs. Checks that they are refused, the server stays up, and the reports in `tools/` survive a damaged log |
 | `run_all.mjs` | `npm test`: the free checks side by side, with the output of any that fail |
 
 ## Reports (`../tools/`)

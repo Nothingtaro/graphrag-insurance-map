@@ -73,7 +73,15 @@ r = await post('/api/feedback', { ...rating, comment: 'x'.repeat(3e5) }); ok('an
 r = await send('/api/messages', { method: 'PUT', headers: JSON_TYPE, body: '{}' }); ok('other methods', r.code === 405, r.code);
 r = await send('/api/health'); ok('still running after all that', r.code === 200 && !gone, r.code);
 
-// 4. what reaches the logs keeps its shape, and the reports survive a log that does not
+// 4. the source PDFs: the ones the page cites, and nothing else in doc/
+const SRC = JSON.parse(fs.readFileSync(path.join(root, 'ingest/sources.json'), 'utf8')).documents.map(d => d.file);
+const pdfs = await Promise.all(SRC.map(f => send('/doc/' + f)));
+ok(`all ${SRC.length} source PDFs open`, pdfs.every(p => p.code === 200 && p.headers['content-type'] === 'application/pdf' && p.text.startsWith('%PDF')), SRC.filter((f, i) => pdfs[i].code !== 200));
+for (const url of ['/doc/', '/doc/external/', '/doc/external/law/x.pdf', '/doc/../.env', '/doc/%2e%2e/.env', '/doc/oic/../../ingest/sources.json', '/doc/' + SRC[0].toLowerCase(), '/doc/' + SRC[0] + '/', '/doc//' + SRC[0], '/ingest/sources.json', '/DOC/' + SRC[0]]) {
+  r = await send(url); ok('GET ' + url, [400, 403, 404].includes(r.code), r.code); }
+r = await send('/doc/' + SRC[0], { headers: { host: 'evil.example' } }); ok('a PDF is not served under another name', r.code === 403, r.code);
+
+// 5. what reaches the logs keeps its shape, and the reports survive a log that does not
 const TRAP = 'x\n# INJECTED\n[link](https://evil.example) ![i](https://evil.example/i.png) <img src=x onerror=1> \u001b[31m';
 await post('/api/feedback', { ...rating, question: TRAP, comment: TRAP, route: { plans: [1, 'p1', TRAP], covs: 'x', oos: TRAP, more: TRAP }, facts: [{ t: TRAP, s: '"><b>', v: TRAP, z: 1 }, 7] });
 await post('/api/checks', { chat_id: 'abcd1234', turn: 1, plans: ['p1', TRAP], covs: [], flags: [{ kind: 'number', level: 'high', about: TRAP, note: TRAP }] });
